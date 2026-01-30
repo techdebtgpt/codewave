@@ -104,6 +104,32 @@ Complete guide to all CodeWave documentation.
   - Advanced usage patterns
   - Analyzing discussion quality
 
+### MCP Integration (Claude Desktop / Cursor)
+
+- **[MCP_SETUP.md](./MCP_SETUP.md)** (~450 lines)
+  - What is MCP and Model Context Protocol
+  - Prerequisites and installation
+  - Claude Desktop configuration
+  - Step-by-step setup guide
+  - Verification and troubleshooting
+  - Connection issues and debugging
+
+- **[MCP_TOOLS_REFERENCE.md](./MCP_TOOLS_REFERENCE.md)** (~950 lines)
+  - Complete reference for all 10 MCP tools
+  - Tool parameters and validation rules
+  - Example requests and responses
+  - Error handling and error codes
+  - Response format specifications
+  - Performance characteristics
+
+- **[MCP_EXAMPLES.md](./MCP_EXAMPLES.md)** (~680 lines)
+  - Getting started workflow (5 minutes)
+  - Example Claude Desktop conversations
+  - Step-by-step workflow scenarios
+  - Advanced usage patterns
+  - Tips and tricks for better prompts
+  - CI/CD integration examples
+
 ### Developers
 
 - **[API.md](./API.md)** (716 lines)
@@ -142,7 +168,10 @@ Complete guide to all CodeWave documentation.
 | EXAMPLES.md          | 688       | Practical Use Cases        | Users        |
 | API.md               | 716       | Programmatic Access        | Developers   |
 | TROUBLESHOOTING.md   | 824       | Support & Fixes            | Everyone     |
-| **TOTAL**            | **8,245** |                            |              |
+| MCP_SETUP.md         | 450       | MCP Installation & Setup   | Claude Users |
+| MCP_TOOLS_REFERENCE.md| 950      | MCP Tool Reference         | Claude Users |
+| MCP_EXAMPLES.md      | 680       | MCP Use Cases              | Claude Users |
+| **TOTAL**            | **10,325**|                            |              |
 
 ## Quick Navigation
 
@@ -186,6 +215,9 @@ Complete guide to all CodeWave documentation.
 
 **Track model usage and costs**
 → [CONFIGURATION.md](./CONFIGURATION.md) - Model Display and Cost Tracking sections
+
+**Use CodeWave in Claude Desktop**
+→ [MCP_SETUP.md](./MCP_SETUP.md) - Configure MCP integration
 
 ## Command Cheat Sheet
 
@@ -287,6 +319,13 @@ START HERE
 3. Enable verbose: `codewave evaluate HEAD --verbose`
 4. Collect debug info and report issue
 
+### Path 5: Claude Desktop Integration (30 min - 1 hour)
+
+1. Read [README.md](../README.md) - "MCP Integration" section (5 min)
+2. Follow [MCP_SETUP.md](./MCP_SETUP.md) - Setup Claude Desktop (10 min)
+3. Try examples from [MCP_EXAMPLES.md](./MCP_EXAMPLES.md) - Practice (15 min)
+4. Bookmark [MCP_TOOLS_REFERENCE.md](./MCP_TOOLS_REFERENCE.md) - Reference
+
 ## Search Tips
 
 ### By Error Message
@@ -324,6 +363,13 @@ Search [CLI.md](./CLI.md) or [EXAMPLES.md](./EXAMPLES.md)
 - **LangChain**: https://www.langchain.com/
 - **LangGraph**: https://www.langchain.com/langgraph
 - **Commander.js**: https://github.com/tj/commander.js
+
+### MCP Resources
+
+- **MCP Specification**: https://modelcontextprotocol.io
+- **MCP Inspector**: https://github.com/modelcontextprotocol/inspector
+- **Claude Desktop**: https://claude.ai/download
+- **MCP SDK**: https://github.com/modelcontextprotocol/sdk
 
 ## Feedback & Contributions
 

@@ -353,6 +353,109 @@ codewave evaluate abc1234
 
 ---
 
+## MCP Quick Reference (Claude Desktop)
+
+### Setup Checklist
+
+- [ ] Install CodeWave: `npm install -g @techdebtgpt/codewave`
+- [ ] Configure: `codewave config --init`
+- [ ] Add to `claude_desktop_config.json` (see [MCP_SETUP.md](./MCP_SETUP.md))
+- [ ] Restart Claude Desktop
+- [ ] Verify: Ask Claude "Check my CodeWave configuration"
+
+### Most Common MCP Tool Calls
+
+| What You Want | Ask Claude | Tool Used |
+|---------------|------------|-----------|
+| Evaluate last commit | "Evaluate my last commit" | `evaluate_commit` |
+| Check config | "Check my CodeWave config" | `check_config` |
+| List past evaluations | "Show my past evaluations" | `list_evaluations` |
+| Get detailed report | "Show report for commit abc123" | `get_report` |
+| Author statistics | "Show John's code quality stats" | `get_author_stats` |
+| Generate OKRs | "Generate OKRs for Sarah" | `generate_okr` |
+| Evaluate multiple | "Evaluate my last 5 commits" | `batch_evaluate` |
+| Compare commits | "Compare abc123 with def456" | `compare_commits` |
+| Team statistics | "Show team code quality stats" | `get_team_stats` |
+| Export report | "Export commit abc123 to HTML" | `export_report` |
+
+### MCP vs CLI Comparison
+
+| Feature | MCP (Claude Desktop) | CLI |
+|---------|---------------------|-----|
+| **Interface** | Natural conversation | Command-line |
+| **Setup** | claude_desktop_config.json | Install globally |
+| **Configuration** | Same .codewave.config.json | Same .codewave.config.json |
+| **Tools** | 10 tools via prompts | evaluate, batch-evaluate, config commands |
+| **Output** | Claude interprets results | JSON + HTML reports |
+| **Use Case** | Interactive exploration | Automation, CI/CD |
+| **Learning Curve** | Low (natural language) | Medium (command syntax) |
+| **Speed** | Same evaluation time | Same evaluation time |
+| **Cost** | Same API costs | Same API costs |
+
+### Quick Start Example
+
+```
+1. You: "Check my CodeWave configuration"
+   Claude: [Shows config status]
+
+2. You: "Evaluate my last commit"
+   Claude: [Evaluates and shows results - takes 30-60 seconds]
+
+3. You: "That looks good. Evaluate my last 5 commits and save them"
+   Claude: [Batch evaluates and saves]
+
+4. You: "Show me my code quality statistics"
+   Claude: [Shows your trends and patterns]
+```
+
+### Common Patterns
+
+**Quick commit check:**
+```
+"Evaluate HEAD and tell me if it's ready to merge"
+```
+
+**Build evaluation history:**
+```
+"Evaluate my last 10 commits and save them"
+```
+
+**Analyze performance:**
+```
+"Show me my code quality trend over the last month"
+```
+
+**Compare changes:**
+```
+"Compare my refactoring commit abc123 with the original def456"
+```
+
+**Team review:**
+```
+"Show me which team members have the highest quality scores"
+```
+
+### Tips for Better Prompts
+
+✅ **Good prompts:**
+- "Evaluate my last commit with deep analysis"
+- "Show John's test coverage trend"
+- "Find commits with high technical debt"
+- "Compare this week's commits with last week's"
+
+❌ **Less effective prompts:**
+- "Evaluate" (too vague - which commit?)
+- "Stats" (which stats for whom?)
+- "Compare commits" (which commits?)
+
+### Documentation Links
+
+- **[MCP_SETUP.md](./MCP_SETUP.md)** - Installation and configuration
+- **[MCP_TOOLS_REFERENCE.md](./MCP_TOOLS_REFERENCE.md)** - Complete tool reference
+- **[MCP_EXAMPLES.md](./MCP_EXAMPLES.md)** - Practical workflows
+
+---
+
 ## Troubleshooting Quick Fixes
 
 ### Error: "API Key not found"
