@@ -777,6 +777,133 @@ cp ~/.codewave/config.json.backup ~/.codewave/config.json
 
 ---
 
+## MCP Configuration
+
+When using CodeWave as an MCP server with Claude Desktop or Cursor, the configuration works the same way as the CLI.
+
+### Configuration Methods
+
+**1. File-based configuration (recommended):**
+
+- Use `.codewave.config.json` in your repository root or home directory
+- Run `codewave config --init` to create interactively
+- MCP server will automatically detect and use this file
+- Same configuration file used by both CLI and MCP
+
+**2. Inline configuration:**
+
+- Pass `provider`, `api_key`, and `model` directly in MCP tool calls
+- Useful when no config file exists or for testing different providers
+- All three parameters are required together
+- Example (in Claude Desktop conversation):
+
+```
+"Evaluate HEAD with Google Gemini"
+[Claude will prompt for api_key if needed]
+```
+
+Or you can provide all inline parameters:
+
+```json
+{
+  "commit_hash": "HEAD",
+  "provider": "google",
+  "api_key": "your-google-api-key",
+  "model": "gemini-2.0-flash-exp"
+}
+```
+
+### Verifying Configuration
+
+Use the `check_config` MCP tool to verify your configuration:
+
+**In Claude Desktop:**
+```
+"Check my CodeWave configuration"
+```
+
+This will return:
+- **Provider**: anthropic, openai, google, etc.
+- **Model**: claude-3-5-sonnet-20241022, gpt-4, etc.
+- **API Key Status**: Present (✓) or Missing (✗) - never shows actual key
+- **Enabled Agents**: BA, DA, DR, SA, QA
+- **Configuration Path**: Where the config file is located
+
+### API Key Security
+
+**Important security notes:**
+
+1. **Never commit** `.codewave.config.json` to version control
+   ```bash
+   echo ".codewave.config.json" >> .gitignore
+   ```
+
+2. **API keys are not logged**: Only the last 4 characters are shown in logs for debugging
+
+3. **Inline keys are not stored**: Keys passed inline in MCP calls are used once and discarded
+
+4. **Claude Desktop isolation**: Your API keys never leave your machine - MCP runs locally
+
+### Configuration Priority
+
+When both file and inline config are provided:
+
+1. **Inline parameters** (provider/api_key/model) take highest priority
+2. **File configuration** used if no inline params provided
+3. **Error** if neither is available
+
+**Example scenarios:**
+
+| Scenario | File Config | Inline Config | Result |
+|----------|-------------|---------------|--------|
+| Both present | ✓ Anthropic | ✓ Google | Uses **Google** (inline wins) |
+| Only file | ✓ Anthropic | ✗ None | Uses **Anthropic** |
+| Only inline | ✗ None | ✓ Google | Uses **Google** |
+| Neither | ✗ None | ✗ None | **Error** - run config --init |
+
+### Claude Desktop Setup
+
+For complete Claude Desktop setup instructions, see:
+- **[MCP_SETUP.md](./MCP_SETUP.md)** - Installation and configuration guide
+- **[MCP_TOOLS_REFERENCE.md](./MCP_TOOLS_REFERENCE.md)** - Tool documentation
+
+### Example: Using Different Providers
+
+You can easily test different LLM providers without changing your config file:
+
+**With file config (Anthropic):**
+```
+"Evaluate my last commit"
+[Uses Claude from config file]
+```
+
+**Override with Google inline:**
+```
+"Evaluate HEAD using Google Gemini with my API key"
+[Claude will use inline Google config]
+```
+
+**Back to file config:**
+```
+"Evaluate HEAD~1"
+[Uses Claude from config file again]
+```
+
+### Environment Variables
+
+MCP server also supports environment variables for API keys:
+
+```bash
+# Set in shell before starting Claude Desktop
+export ANTHROPIC_API_KEY="your-anthropic-key"
+export OPENAI_API_KEY="your-openai-key"
+export GOOGLE_API_KEY="your-google-key"
+```
+
+Priority: **Inline > Config File > Environment Variables**
+
+---
+
 ## Troubleshooting
 
 ### "API Key not found"

@@ -6,12 +6,21 @@ dist/
 
 # Evaluation results
 .evaluated-commits/
+
+# Test temp files
+.test-temp/
 results.json
 report.html
 index.html
 
 # Claude Code configuration
 .claude/
+
+#Cursor
+.Cursor
+
+#Tests
+coverage
 
 # IDE configuration
 .vscode/*
