@@ -19,6 +19,7 @@ import {
   getDiffFromStaged,
   getDiffFromCurrent,
   extractCommitHash,
+  extractFilesFromDiff,
   generateDiffHash,
 } from '../utils/git-utils';
 
@@ -170,6 +171,7 @@ export async function runEvaluateCommand(args: string[]) {
   } else if (!commitHash) {
     commitHash = generateDiffHash(diff);
   }
+  const filesChanged = extractFilesFromDiff(diff);
 
   // Create agent registry with all agents
   const agentRegistry = createAgentRegistry(config);
@@ -177,7 +179,7 @@ export async function runEvaluateCommand(args: string[]) {
   const orchestrator = new CommitEvaluationOrchestrator(agentRegistry, config);
   const context = {
     commitDiff: diff,
-    filesChanged: [],
+    filesChanged,
     commitHash, // Add commit hash to context for logging
     config,
   };

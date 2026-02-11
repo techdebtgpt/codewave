@@ -12,7 +12,7 @@ import { DEFAULT_CONFIG } from '../../config/default-config';
 import { AppConfig } from '../../config/config.interface';
 import { createAgentRegistry, getEvaluationRoot, saveEvaluationReports, createEvaluationDirectory } from '../../../cli/utils/shared.utils';
 import { CommitEvaluationOrchestrator } from '../../orchestrator/commit-evaluation-orchestrator';
-import { getCommitDiff, extractCommitHash, generateDiffHash } from '../../../cli/utils/git-utils';
+import { getCommitDiff, extractCommitHash, extractFilesFromDiff, generateDiffHash } from '../../../cli/utils/git-utils';
 import { parseCommitStats } from '../../common/utils/commit-utils';
 import { AuthorStatsAggregatorService } from '../../services/author-stats-aggregator.service';
 import { OkrAgentService } from '../../services/okr-agent.service';
@@ -596,6 +596,7 @@ export const handleEvaluateCommit: ContextualToolHandler = async (
     timing.diffFetchedAt = Date.now();
     const diffLines = diff.split('\n').length;
     const diffSize = diff.length;
+    const filesChanged = extractFilesFromDiff(diff);
     context.logger.info(`Diff fetched in ${timing.diffFetchedAt - (timing.configLoadedAt || timing.startTime)}ms`);
     context.logger.info(`Diff stats: ${diffLines} lines, ${diffSize} bytes`);
 
@@ -646,7 +647,7 @@ export const handleEvaluateCommit: ContextualToolHandler = async (
 
     const evalContext = {
       commitDiff: diff,
-      filesChanged: [],
+      filesChanged,
       commitHash: resolvedHash,
       config,
     };

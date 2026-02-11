@@ -22,14 +22,49 @@ export function loadConfig(configPath?: string): AppConfig | null {
   try {
     const fileContent = fs.readFileSync(resolvedPath, 'utf-8');
     const userConfig: Partial<AppConfig> = JSON.parse(fileContent);
+    const documentationDefaults: NonNullable<AppConfig['documentation']> =
+      DEFAULT_CONFIG.documentation ?? { enabled: true, patterns: [] };
+    const staticAnalysisDefaults: NonNullable<AppConfig['staticAnalysis']> = DEFAULT_CONFIG.staticAnalysis ?? {
+      enabled: true,
+      autoInstall: true,
+      excludedPaths: [],
+      semgrep: {
+        enabled: true,
+        rules: ['auto'],
+        timeout: 60000,
+      },
+      qlty: {
+        enabled: true,
+        timeout: 60000,
+      },
+      maxFindings: 500,
+      minSeverity: 'warning',
+    };
 
-    // Deep merge with defaults
+    // Deep merge with defaults (section-level spread, nested for sub-objects)
     const merged: AppConfig = {
       apiKeys: { ...DEFAULT_CONFIG.apiKeys, ...(userConfig.apiKeys || {}) },
       llm: { ...DEFAULT_CONFIG.llm, ...(userConfig.llm || {}) },
       agents: { ...DEFAULT_CONFIG.agents, ...(userConfig.agents || {}) },
       output: { ...DEFAULT_CONFIG.output, ...(userConfig.output || {}) },
       tracing: { ...DEFAULT_CONFIG.tracing, ...(userConfig.tracing || {}) },
+      documentation: userConfig.documentation
+        ? { ...documentationDefaults, ...userConfig.documentation }
+        : documentationDefaults,
+      staticAnalysis: userConfig.staticAnalysis
+        ? {
+            ...staticAnalysisDefaults,
+            ...userConfig.staticAnalysis,
+            semgrep: {
+              ...staticAnalysisDefaults.semgrep,
+              ...(userConfig.staticAnalysis.semgrep || {}),
+            },
+            qlty: {
+              ...staticAnalysisDefaults.qlty,
+              ...(userConfig.staticAnalysis.qlty || {}),
+            },
+          }
+        : staticAnalysisDefaults,
     };
 
     return merged;

@@ -2,6 +2,7 @@
 // Commit Evaluator AppConfig interface (matches architecture-doc-generator pattern)
 
 import { AnalysisDepthMode } from '../types/agent.types';
+import { StaticAnalysisConfig } from '../services/static-analysis/types';
 
 export interface AppConfig {
   apiKeys: {
@@ -52,4 +53,5 @@ export interface AppConfig {
     excludePatterns?: string[]; // ['node_modules/**', 'dist/**']
     chunkSize?: number; // Max chars per chunk (default: 1000)
   };
+  staticAnalysis?: StaticAnalysisConfig;
 }

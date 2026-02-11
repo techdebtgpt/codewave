@@ -52,6 +52,36 @@ export const DEFAULT_CONFIG: AppConfig = {
     excludePatterns: ['node_modules/**', 'dist/**', '.git/**', 'coverage/**'],
     chunkSize: 1000,
   },
+  staticAnalysis: {
+    enabled: true,
+    autoInstall: true,
+    excludedPaths: [
+      '.git/**',
+      'node_modules/**',
+      '.venv/**',
+      'venv/**',
+      'env/**',
+      'dist/**',
+      'build/**',
+      'out/**',
+      'coverage/**',
+      '.next/**',
+      '.nuxt/**',
+      '.cache/**',
+      '.turbo/**',
+    ],
+    semgrep: {
+      enabled: true,
+      rules: ['auto'],
+      timeout: 60000,
+    },
+    qlty: {
+      enabled: true,
+      timeout: 60000,
+    },
+    maxFindings: 500,
+    minSeverity: 'warning',
+  },
 };
 
 // For backwards compatibility

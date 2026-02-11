@@ -9,6 +9,11 @@
  */
 
 import { startServer } from '../src/mcp-server/index';
+import { LoggerService } from '../src/common/logger';
+import { SilentTransport } from '../src/common/logger/transports/silent.transport';
+
+// Suppress LoggerService output in MCP mode — stdout must stay clean for JSON-RPC
+LoggerService.setTransport(new SilentTransport());
 
 // Start the MCP server
 startServer().catch((error) => {
