@@ -69,6 +69,13 @@ export const DEFAULT_CONFIG: AppConfig = {
       '.nuxt/**',
       '.cache/**',
       '.turbo/**',
+      '**/__tests__/**',
+      '**/test/**',
+      '**/tests/**',
+      '**/*.test.*',
+      '**/*.spec.*',
+      '**/*_test.*',
+      '**/*_spec.*',
     ],
     semgrep: {
       enabled: true,

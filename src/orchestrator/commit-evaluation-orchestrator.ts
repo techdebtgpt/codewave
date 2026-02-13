@@ -2,6 +2,14 @@ import { createCommitEvaluationGraph } from './commit-evaluation-graph'; // Assu
 import { formatTokenUsage, formatCost } from '../utils/token-tracker'; // Assume these exist
 import { DiffVectorStoreService } from '../services/diff-vector-store.service.js'; // Assume this exists
 import { DocumentationVectorStoreService } from '../services/documentation-vector-store.service'; // Assume this exists
+import {
+  StaticAnalysisOutputMode,
+  StaticAnalysisResult,
+  StaticAnalysisService,
+} from '../services/static-analysis';
+import { LoggerService } from '../common/logger';
+
+const STATIC_ANALYSIS_LOG_CATEGORY = 'static-analysis';
 
 export class CommitEvaluationOrchestrator {
   constructor(
@@ -81,7 +89,13 @@ export class CommitEvaluationOrchestrator {
    * @returns Object containing agent results and evaluation metadata
    */
   async evaluateCommit(context: any, options: any = {}) {
-    const { streaming = true, threadId, onProgress, disableTracing = false } = options;
+    const {
+      streaming = true,
+      threadId,
+      onProgress,
+      disableTracing = false,
+      outputMode = 'single' as StaticAnalysisOutputMode,
+    } = options;
 
     console.log('\n🚀 Starting commit evaluation with LangGraph workflow...');
     const startTime = Date.now();
@@ -115,6 +129,26 @@ export class CommitEvaluationOrchestrator {
     // Add global documentation store to context (if initialized)
     if (this.documentationStore) {
       context.documentationStore = this.documentationStore;
+    }
+
+    let staticAnalysis: StaticAnalysisResult | undefined;
+    const staticAnalysisConfig = this.config.staticAnalysis;
+    if (staticAnalysisConfig?.enabled) {
+      try {
+        staticAnalysis = await StaticAnalysisService.analyze(
+          context.filesChanged || [],
+          context.repoPath || process.cwd(),
+          staticAnalysisConfig
+        );
+        StaticAnalysisService.logOutput(staticAnalysis.summary, outputMode);
+      } catch (error) {
+        LoggerService.warn('Static analysis failed; continuing with agent evaluation.', {
+          category: STATIC_ANALYSIS_LOG_CATEGORY,
+          data: {
+            error: error instanceof Error ? error.message : String(error),
+          },
+        });
+      }
     }
 
     // Initialize graph state
@@ -259,6 +293,7 @@ export class CommitEvaluationOrchestrator {
       totalInputTokens: finalState?.totalInputTokens,
       totalOutputTokens: finalState?.totalOutputTokens,
       totalCost: finalState?.totalCost,
+      staticAnalysis,
     };
   }
 

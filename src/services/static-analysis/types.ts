@@ -75,6 +75,10 @@ export interface StaticAnalysisSummary {
   timing: {
     semgrepMs: number | null;
     qltyMs: number | null;
+    toolAvailabilityMs?: number;
+    scopeResolutionMs?: number;
+    postProcessMs?: number;
+    overheadMs?: number;
     totalMs: number;
   };
   counts: {

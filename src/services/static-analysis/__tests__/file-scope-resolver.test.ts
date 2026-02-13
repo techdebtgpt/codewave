@@ -13,10 +13,18 @@ describe('FileScopeResolver', () => {
     repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'file-scope-resolver-'));
 
     fs.mkdirSync(path.join(repoRoot, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(repoRoot, 'test'), { recursive: true });
+    fs.mkdirSync(path.join(repoRoot, 'tests'), { recursive: true });
+    fs.mkdirSync(path.join(repoRoot, 'src', '__tests__'), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, 'node_modules', 'pkg'), { recursive: true });
 
     fs.writeFileSync(path.join(repoRoot, 'src', 'app.ts'), 'export const ok = true;\n');
     fs.writeFileSync(path.join(repoRoot, 'src', 'gen.generated.ts'), 'export const gen = true;\n');
+    fs.writeFileSync(path.join(repoRoot, 'src', 'app.test.ts'), 'test("x", () => {});\n');
+    fs.writeFileSync(path.join(repoRoot, 'src', 'app.spec.js'), 'describe("x", () => {});\n');
+    fs.writeFileSync(path.join(repoRoot, 'src', '__tests__', 'resolver.py'), 'def test_x():\n  pass\n');
+    fs.writeFileSync(path.join(repoRoot, 'test', 'integration_test.go'), 'package test\n');
+    fs.writeFileSync(path.join(repoRoot, 'tests', 'suite_test.rb'), 'puts :ok\n');
     fs.writeFileSync(path.join(repoRoot, 'node_modules', 'pkg', 'index.js'), 'module.exports = {};\n');
 
     LoggerService.setTransport(new SilentTransport());
@@ -61,6 +69,36 @@ describe('FileScopeResolver', () => {
     expect(result.skippedExcluded).toContain('src/gen.generated.ts');
     expect(result.skippedExcluded).toContain('node_modules/pkg/index.js');
     expect(result.skippedMissing).toEqual([]);
+  });
+
+  it('excludes test files and test directories across languages', () => {
+    const result = FileScopeResolver.resolve(
+      [
+        'src/app.ts',
+        'src/app.test.ts',
+        'src/app.spec.js',
+        'src/__tests__/resolver.py',
+        'test/integration_test.go',
+        'tests/suite_test.rb',
+      ],
+      repoRoot,
+      [
+        '**/__tests__/**',
+        '**/test/**',
+        '**/tests/**',
+        '**/*.test.*',
+        '**/*.spec.*',
+        '**/*_test.*',
+        '**/*_spec.*',
+      ]
+    );
+
+    expect(result.scanFiles).toEqual(['src/app.ts']);
+    expect(result.skippedExcluded).toContain('src/app.test.ts');
+    expect(result.skippedExcluded).toContain('src/app.spec.js');
+    expect(result.skippedExcluded).toContain('src/__tests__/resolver.py');
+    expect(result.skippedExcluded).toContain('test/integration_test.go');
+    expect(result.skippedExcluded).toContain('tests/suite_test.rb');
   });
 
   it('marks out-of-repo paths as unsupported', () => {

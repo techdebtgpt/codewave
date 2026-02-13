@@ -299,6 +299,17 @@ export function buildInlineConfig(
     },
     output: { ...DEFAULT_CONFIG.output },
     tracing: { ...DEFAULT_CONFIG.tracing },
+    documentation: DEFAULT_CONFIG.documentation
+      ? { ...DEFAULT_CONFIG.documentation }
+      : undefined,
+    staticAnalysis: DEFAULT_CONFIG.staticAnalysis
+      ? {
+          ...DEFAULT_CONFIG.staticAnalysis,
+          semgrep: { ...DEFAULT_CONFIG.staticAnalysis.semgrep },
+          qlty: { ...DEFAULT_CONFIG.staticAnalysis.qlty },
+          excludedPaths: [...DEFAULT_CONFIG.staticAnalysis.excludedPaths],
+        }
+      : undefined,
   };
 }
 
@@ -649,6 +660,7 @@ export const handleEvaluateCommit: ContextualToolHandler = async (
       commitDiff: diff,
       filesChanged,
       commitHash: resolvedHash,
+      repoPath: projectPath,
       config,
     };
 
@@ -660,6 +672,7 @@ export const handleEvaluateCommit: ContextualToolHandler = async (
         orchestrator.evaluateCommit(evalContext, {
           streaming: false,
           threadId: `mcp-eval-${Date.now()}`,
+          outputMode: 'mcp',
         })
       );
     } catch (evalError) {
@@ -752,6 +765,17 @@ export const handleEvaluateCommit: ContextualToolHandler = async (
       })),
     };
 
+    if (evaluationResult.staticAnalysis?.summary) {
+      response.staticAnalysisSummary = {
+        available: evaluationResult.staticAnalysis.summary.available,
+        counts: evaluationResult.staticAnalysis.summary.counts,
+        timing: evaluationResult.staticAnalysis.summary.timing,
+        truncated: evaluationResult.staticAnalysis.summary.truncated,
+        totalBeforeCap: evaluationResult.staticAnalysis.summary.totalBeforeCap,
+        warnings: evaluationResult.staticAnalysis.summary.warnings,
+      };
+    }
+
     // ========================================================================
     // STEP 11: Optional Save to Disk
     // ========================================================================
@@ -800,6 +824,7 @@ export const handleEvaluateCommit: ContextualToolHandler = async (
           metadata,
           diff,
           developerOverview: evaluationResult.developerOverview,
+          staticAnalysis: evaluationResult.staticAnalysis,
         });
 
         response.savedTo = `.evaluated-commits/${resolvedHash}`;
