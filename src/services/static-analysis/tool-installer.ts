@@ -19,6 +19,8 @@ type CommandRunner = (
 ) => childProcess.SpawnSyncReturns<string>;
 
 export class ToolInstaller {
+  private static readonly AUTO_INSTALL_CACHE_KEY = 'auto-install-enabled';
+  private static readonly NO_AUTO_INSTALL_CACHE_KEY = 'auto-install-disabled';
   private static readonly defaultCommandRunner: CommandRunner = (command, args) => {
     return childProcess.spawnSync(command, args, {
       stdio: 'pipe',
@@ -27,15 +29,15 @@ export class ToolInstaller {
   };
 
   private static commandRunner: CommandRunner = ToolInstaller.defaultCommandRunner;
-  private static cachedAvailability: ToolAvailability | null = null;
-  private static inFlightAvailability: Promise<ToolAvailability> | null = null;
+  private static cachedAvailabilityByMode: Map<string, ToolAvailability> = new Map();
+  private static inFlightAvailabilityByMode: Map<string, Promise<ToolAvailability>> = new Map();
 
   /**
    * Test helper to clear process-level cache between tests.
    */
   static resetForTests(): void {
-    ToolInstaller.cachedAvailability = null;
-    ToolInstaller.inFlightAvailability = null;
+    ToolInstaller.cachedAvailabilityByMode.clear();
+    ToolInstaller.inFlightAvailabilityByMode.clear();
     ToolInstaller.commandRunner = ToolInstaller.defaultCommandRunner;
   }
 
@@ -212,24 +214,35 @@ export class ToolInstaller {
   }
 
   static async ensureAvailable(autoInstall: boolean): Promise<ToolAvailability> {
-    if (ToolInstaller.cachedAvailability) {
-      return ToolInstaller.cachedAvailability;
+    const cacheKey = ToolInstaller.getAvailabilityCacheKey(autoInstall);
+
+    const cachedAvailability = ToolInstaller.cachedAvailabilityByMode.get(cacheKey);
+    if (cachedAvailability) {
+      return cachedAvailability;
     }
 
-    if (ToolInstaller.inFlightAvailability) {
-      return ToolInstaller.inFlightAvailability;
+    const inFlightAvailability = ToolInstaller.inFlightAvailabilityByMode.get(cacheKey);
+    if (inFlightAvailability) {
+      return inFlightAvailability;
     }
 
-    ToolInstaller.inFlightAvailability = Promise.resolve(ToolInstaller.computeAvailability(autoInstall))
+    const availabilityPromise = Promise.resolve(ToolInstaller.computeAvailability(autoInstall))
       .then((availability) => {
-        ToolInstaller.cachedAvailability = availability;
+        ToolInstaller.cachedAvailabilityByMode.set(cacheKey, availability);
         return availability;
       })
       .finally(() => {
-        ToolInstaller.inFlightAvailability = null;
+        ToolInstaller.inFlightAvailabilityByMode.delete(cacheKey);
       });
 
-    return ToolInstaller.inFlightAvailability;
+    ToolInstaller.inFlightAvailabilityByMode.set(cacheKey, availabilityPromise);
+    return availabilityPromise;
+  }
+
+  private static getAvailabilityCacheKey(autoInstall: boolean): string {
+    return autoInstall
+      ? ToolInstaller.AUTO_INSTALL_CACHE_KEY
+      : ToolInstaller.NO_AUTO_INSTALL_CACHE_KEY;
   }
 
   private static computeAvailability(autoInstall: boolean): ToolAvailability {

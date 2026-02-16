@@ -102,16 +102,40 @@ describe('ToolInstaller', () => {
     expect(result.qlty.error).toContain('qlty install failed');
   });
 
-  it('uses cache so repeated ensureAvailable calls do not re-check tools', async () => {
+  it('uses cache so repeated ensureAvailable calls with same mode do not re-check tools', async () => {
     const findSpy = vi
       .spyOn(ToolInstaller, 'findExecutable')
       .mockImplementation((tool) => `/usr/bin/${tool}`);
 
     const first = await ToolInstaller.ensureAvailable(false);
-    const second = await ToolInstaller.ensureAvailable(true);
+    const second = await ToolInstaller.ensureAvailable(false);
 
     expect(findSpy).toHaveBeenCalledTimes(2);
     expect(second).toBe(first);
+  });
+
+  it('does not reuse no-auto-install cache when autoInstall mode changes', async () => {
+    vi.spyOn(ToolInstaller, 'findExecutable').mockReturnValue(null);
+    const semgrepInstallSpy = vi.spyOn(ToolInstaller, 'installSemgrep').mockReturnValue({
+      success: true,
+      executable: '/managed/semgrep',
+    });
+    const qltyInstallSpy = vi.spyOn(ToolInstaller, 'installQlty').mockReturnValue({
+      success: true,
+      executable: '/managed/qlty',
+    });
+
+    const noInstallResult = await ToolInstaller.ensureAvailable(false);
+    const installResult = await ToolInstaller.ensureAvailable(true);
+
+    expect(noInstallResult.semgrep.available).toBe(false);
+    expect(noInstallResult.qlty.available).toBe(false);
+    expect(installResult.semgrep.available).toBe(true);
+    expect(installResult.semgrep.installedNow).toBe(true);
+    expect(installResult.qlty.available).toBe(true);
+    expect(installResult.qlty.installedNow).toBe(true);
+    expect(semgrepInstallSpy).toHaveBeenCalledTimes(1);
+    expect(qltyInstallSpy).toHaveBeenCalledTimes(1);
   });
 
   it('findExecutable resolves a tool from system path first', () => {
