@@ -268,6 +268,104 @@ describe('StaticAnalysisService', () => {
     expect(result.summary.truncated).toBe(true);
   });
 
+  it('shows qlty warning only when qlty is enabled and available', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: true,
+        executable: '/usr/bin/semgrep',
+        installedNow: false,
+      },
+      qlty: {
+        available: true,
+        executable: '/usr/bin/qlty',
+        installedNow: false,
+      },
+    });
+    mockedSpawnAsync.mockResolvedValue({
+      stdout: JSON.stringify({ results: [] }),
+      stderr: '',
+      exitCode: 0,
+      timedOut: false,
+    });
+
+    const result = await StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig({
+        qlty: {
+          enabled: true,
+          timeout: 30_000,
+        },
+      })
+    );
+
+    expect(result.summary.available.qlty).toBe(false);
+    expect(result.summary.warnings).toContain('Qlty runner is not implemented yet; qlty scan skipped.');
+  });
+
+  it('does not show qlty warning when qlty is enabled but unavailable', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: true,
+        executable: '/usr/bin/semgrep',
+        installedNow: false,
+      },
+      qlty: {
+        available: false,
+        executable: null,
+        installedNow: false,
+      },
+    });
+    mockedSpawnAsync.mockResolvedValue({
+      stdout: JSON.stringify({ results: [] }),
+      stderr: '',
+      exitCode: 0,
+      timedOut: false,
+    });
+
+    const result = await StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig({
+        qlty: {
+          enabled: true,
+          timeout: 30_000,
+        },
+      })
+    );
+
+    expect(
+      result.summary.warnings.some(
+        (warning) => warning === 'Qlty runner is not implemented yet; qlty scan skipped.'
+      )
+    ).toBe(false);
+  });
+
+  it('keeps semgrep unavailable warning text unchanged', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: false,
+        executable: null,
+        installedNow: false,
+      },
+      qlty: {
+        available: false,
+        executable: null,
+        installedNow: false,
+      },
+    });
+
+    const result = await StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig()
+    );
+
+    expect(mockedSpawnAsync).not.toHaveBeenCalled();
+    expect(result.summary.available.semgrep).toBe(false);
+    expect(result.summary.warnings).toContain('Semgrep is not available; semgrep scan skipped.');
+  });
+
   it('returns immediately when static analysis is disabled', async () => {
     const availabilitySpy = vi.spyOn(ToolInstaller, 'ensureAvailable');
     const result = await StaticAnalysisService.analyze(

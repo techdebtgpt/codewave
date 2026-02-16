@@ -1,7 +1,7 @@
 import { LoggerService } from '../../common/logger';
 import { FileScopeResolver } from './file-scope-resolver';
-import { SemgrepRunner } from './semgrep-runner';
 import { ToolInstaller } from './tool-installer';
+import { buildToolRunnerPlans } from './tool-runner-registry';
 import {
   FindingSeverity,
   IToolRunner,
@@ -76,23 +76,17 @@ export class StaticAnalysisService {
       toolAvailabilityMs = Date.now() - availabilityStart;
     }
 
-    const semgrepRunnable = Boolean(
-      config.semgrep.enabled && availability.semgrep.available && availability.semgrep.executable
-    );
-    // Qlty runner is intentionally not wired yet in this phase.
-    const qltyRunnable = false;
+    const toolRunnerPlans = buildToolRunnerPlans(config, availability);
+    const semgrepPlan = toolRunnerPlans.find((plan) => plan.source === 'semgrep');
+    const qltyPlan = toolRunnerPlans.find((plan) => plan.source === 'qlty');
+
     effectiveAvailability = {
-      semgrep: semgrepRunnable,
-      qlty: qltyRunnable,
+      semgrep: semgrepPlan?.runnable ?? false,
+      qlty: qltyPlan?.runnable ?? false,
     };
 
-    if (config.semgrep.enabled && !availability.semgrep.available) {
-      warnings.push(
-        availability.semgrep.error || 'Semgrep is not available; semgrep scan skipped.'
-      );
-    }
-    if (config.qlty.enabled && availability.qlty.available) {
-      warnings.push('Qlty runner is not implemented yet; qlty scan skipped.');
+    for (const plan of toolRunnerPlans) {
+      warnings.push(...plan.warnings);
     }
 
     const scopeStart = Date.now();
@@ -121,8 +115,12 @@ export class StaticAnalysisService {
     }
 
     const runners: IToolRunner[] = [];
-    if (semgrepRunnable && availability.semgrep.executable) {
-      runners.push(new SemgrepRunner(availability.semgrep.executable, config.semgrep.rules));
+    const toolPlanBySource = new Map(toolRunnerPlans.map((plan) => [plan.source, plan]));
+
+    for (const plan of toolRunnerPlans) {
+      if (plan.runnable && plan.createRunner) {
+        runners.push(plan.createRunner());
+      }
     }
 
     if (runners.length === 0) {
@@ -150,7 +148,9 @@ export class StaticAnalysisService {
     for (const runner of runners) {
       const toolStart = Date.now();
       try {
-        const timeout = runner.name === 'semgrep' ? config.semgrep.timeout : config.qlty.timeout;
+        const timeout =
+          toolPlanBySource.get(runner.name)?.timeoutMs ??
+          (runner.name === 'semgrep' ? config.semgrep.timeout : config.qlty.timeout);
         const result = await runner.scan(scope.scanFiles, repoPath, timeout);
         allFindings.push(...result.findings);
 
