@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { DEFAULT_CONFIG } from './default-config';
 import { AppConfig } from './config.interface';
+import { ConfigValidationError, validateConfig } from './config-validator';
 
 /**
  * Load configuration from file
@@ -88,8 +89,14 @@ export function loadConfig(configPath?: string): AppConfig | null {
         : staticAnalysisDefaults,
     };
 
+    validateConfig(merged);
+
     return merged;
   } catch (err) {
+    if (err instanceof ConfigValidationError) {
+      throw err;
+    }
+
     throw new Error(
       `Failed to parse config file at ${resolvedPath}: ${err instanceof Error ? err.message : String(err)}`
     );

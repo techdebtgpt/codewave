@@ -23,6 +23,7 @@ import { runBatchEvaluateCommand } from './commands/batch-evaluate-command';
 import { runGenerateOkrCommand } from './commands/generate-okr-command';
 import * as path from 'path';
 import * as fs from 'fs';
+import { ConfigValidationError, ConfigValidationIssue } from '../src/config/config-validator';
 
 async function main() {
   const [, , command, ...args] = process.argv;
@@ -65,8 +66,42 @@ async function main() {
         process.exit(1);
     }
   } catch (err) {
+    if (err instanceof ConfigValidationError) {
+      printConfigValidationError(err);
+      process.exit(1);
+    }
+
     console.error('Error:', err instanceof Error ? err.message : err);
     process.exit(1);
+  }
+}
+
+function printConfigValidationError(error: ConfigValidationError) {
+  console.error('❌ Invalid configuration: staticAnalysis contains invalid values');
+  for (const issue of error.issues) {
+    console.error(formatConfigValidationIssue(issue));
+  }
+}
+
+function formatConfigValidationIssue(issue: ConfigValidationIssue): string {
+  const formattedValue = formatIssueValue(issue.value);
+  const valueSuffix = formattedValue ? ` (received: ${formattedValue})` : '';
+  return `  - [${issue.code}] ${issue.path}: ${issue.message}${valueSuffix}`;
+}
+
+function formatIssueValue(value: unknown): string {
+  if (value === undefined) {
+    return '';
+  }
+
+  if (typeof value === 'string') {
+    return `"${value}"`;
+  }
+
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
   }
 }
 
@@ -137,6 +172,11 @@ function printUsage() {
 }
 
 main().catch((error) => {
+  if (error instanceof ConfigValidationError) {
+    printConfigValidationError(error);
+    process.exit(1);
+  }
+
   console.error('❌ Fatal error:', error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

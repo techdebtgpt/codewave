@@ -1,0 +1,71 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../config-loader';
+import { ConfigValidationError } from '../config-validator';
+
+describe('loadConfig validation behavior', () => {
+  let tempRoot: string;
+
+  beforeEach(() => {
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codewave-config-loader-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  it('loads valid config file successfully', () => {
+    const configPath = path.join(tempRoot, '.codewave.config.json');
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        llm: {
+          provider: 'openai',
+        },
+        staticAnalysis: {
+          semgrep: {
+            timeout: 30000,
+          },
+        },
+      })
+    );
+
+    const loaded = loadConfig(configPath);
+    expect(loaded).not.toBeNull();
+    expect(loaded?.staticAnalysis?.semgrep.timeout).toBe(30000);
+  });
+
+  it('throws ConfigValidationError for semantic invalid staticAnalysis config', () => {
+    const configPath = path.join(tempRoot, '.codewave.config.json');
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        staticAnalysis: {
+          minSeverity: 'critical',
+          semgrep: {
+            timeout: 0,
+          },
+        },
+      })
+    );
+
+    expect(() => loadConfig(configPath)).toThrow(ConfigValidationError);
+  });
+
+  it('returns null when config file is missing', () => {
+    const configPath = path.join(tempRoot, '.codewave.config.json');
+    const loaded = loadConfig(configPath);
+    expect(loaded).toBeNull();
+  });
+
+  it('throws parse error for malformed json', () => {
+    const configPath = path.join(tempRoot, '.codewave.config.json');
+    fs.writeFileSync(configPath, '{"staticAnalysis": {');
+
+    expect(() => loadConfig(configPath)).toThrow(
+      /Failed to parse config file at .*\.codewave\.config\.json/
+    );
+  });
+});

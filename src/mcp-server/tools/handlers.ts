@@ -10,6 +10,7 @@ import { ContextualToolHandler, ToolResponse } from '../types';
 import { loadConfig, configExists } from '../../config/config-loader';
 import { DEFAULT_CONFIG } from '../../config/default-config';
 import { AppConfig } from '../../config/config.interface';
+import { ConfigValidationError } from '../../config/config-validator';
 import { createAgentRegistry, getEvaluationRoot, saveEvaluationReports, createEvaluationDirectory } from '../../../cli/utils/shared.utils';
 import { CommitEvaluationOrchestrator } from '../../orchestrator/commit-evaluation-orchestrator';
 import { getCommitDiff, extractCommitHash, extractFilesFromDiff, generateDiffHash } from '../../../cli/utils/git-utils';
@@ -157,6 +158,22 @@ export function createValidationErrorResponse(errors: ValidationError[]): ToolRe
     validationErrors: errors,
     hint: 'Please check the parameter values and try again.',
   });
+}
+
+function createStaticAnalysisConfigValidationResponse(
+  configPath: string,
+  error: ConfigValidationError
+): ToolResponse {
+  return createErrorResponse(
+    'Configuration load failed',
+    'Config file contains invalid staticAnalysis values.',
+    {
+      path: configPath,
+      configPath,
+      validationErrors: error.issues,
+      hint: 'Update staticAnalysis values in .codewave.config.json to match supported constraints.',
+    }
+  );
 }
 
 // ============================================================================
@@ -524,7 +541,28 @@ export const handleEvaluateCommit: ContextualToolHandler = async (
       configSource = 'file';
       context.logger.info(`Using CONFIG FILE: ${configFilePath}`);
 
-      const loadedConfig = loadConfig(configFilePath);
+      let loadedConfig: AppConfig | null;
+      try {
+        loadedConfig = loadConfig(configFilePath);
+      } catch (configError) {
+        if (configError instanceof ConfigValidationError) {
+          context.logger.error(`Config validation error: ${configError.message}`);
+          return createStaticAnalysisConfigValidationResponse(configFilePath, configError);
+        }
+
+        context.logger.error(`Config parse/load error: ${configError}`);
+        return createErrorResponse(
+          'Configuration load failed',
+          'Failed to load .codewave.config.json. Please check the file format.',
+          {
+            configPath: configFilePath,
+            originalError:
+              configError instanceof Error ? configError.message : String(configError),
+            hint: 'Ensure the config file is valid JSON and follows the expected schema.',
+          }
+        );
+      }
+
       if (!loadedConfig) {
         context.logger.error('Failed to parse config file');
         return createErrorResponse('Configuration load failed', 'Failed to load .codewave.config.json. Please check the file format.', {
@@ -2221,6 +2259,11 @@ export const handleCheckConfig: ContextualToolHandler = async (
     try {
       config = loadConfig(configFilePath);
     } catch (parseError) {
+      if (parseError instanceof ConfigValidationError) {
+        context.logger.error(`Config validation error: ${parseError}`);
+        return createStaticAnalysisConfigValidationResponse(configFilePath, parseError);
+      }
+
       context.logger.error(`Config parse error: ${parseError}`);
       return createErrorResponse(
         'Invalid configuration',
@@ -2971,7 +3014,28 @@ export const handleGenerateOkr: ContextualToolHandler = async (
       configSource = 'file';
       context.logger.info(`Using CONFIG FILE: ${configFilePath}`);
 
-      const loadedConfig = loadConfig(configFilePath);
+      let loadedConfig: AppConfig | null;
+      try {
+        loadedConfig = loadConfig(configFilePath);
+      } catch (configError) {
+        if (configError instanceof ConfigValidationError) {
+          context.logger.error(`Config validation error: ${configError.message}`);
+          return createStaticAnalysisConfigValidationResponse(configFilePath, configError);
+        }
+
+        context.logger.error(`Config parse/load error: ${configError}`);
+        return createErrorResponse(
+          'Configuration load failed',
+          'Failed to load .codewave.config.json. Please check the file format.',
+          {
+            configPath: configFilePath,
+            originalError:
+              configError instanceof Error ? configError.message : String(configError),
+            hint: 'Ensure the config file is valid JSON and follows the expected schema.',
+          }
+        );
+      }
+
       if (!loadedConfig) {
         return createErrorResponse(
           'Configuration load failed',

@@ -382,6 +382,65 @@ codewave config set verbose true
 - Timing information
 - Error stack traces
 
+### Static Analysis Validation (Fail-Fast)
+
+`staticAnalysis` configuration is validated at runtime when `.codewave.config.json` is loaded.
+If values are invalid, CodeWave fails fast and reports field-level errors.
+
+**Constraints:**
+
+- `staticAnalysis.enabled`: boolean
+- `staticAnalysis.autoInstall`: boolean
+- `staticAnalysis.excludedPaths`: array of non-empty strings
+- `staticAnalysis.semgrep.enabled`: boolean
+- `staticAnalysis.semgrep.rules`: array of non-empty strings
+- `staticAnalysis.semgrep.rules` must contain at least one rule if `semgrep.enabled` is `true`
+- `staticAnalysis.semgrep.timeout`: integer `>= 1`
+- `staticAnalysis.qlty.enabled`: boolean
+- `staticAnalysis.qlty.timeout`: integer `>= 1`
+- `staticAnalysis.maxFindings`: integer in `[1, 5000]`
+- `staticAnalysis.minSeverity`: one of `error`, `warning`, `info`
+
+**Valid example:**
+
+```json
+{
+  "staticAnalysis": {
+    "enabled": true,
+    "autoInstall": false,
+    "excludedPaths": ["node_modules/**", "dist/**"],
+    "semgrep": {
+      "enabled": true,
+      "rules": ["auto"],
+      "timeout": 60000
+    },
+    "qlty": {
+      "enabled": false,
+      "timeout": 60000
+    },
+    "maxFindings": 500,
+    "minSeverity": "warning"
+  }
+}
+```
+
+**Invalid example (will fail):**
+
+```json
+{
+  "staticAnalysis": {
+    "enabled": "yes",
+    "semgrep": {
+      "enabled": true,
+      "rules": [],
+      "timeout": 0
+    },
+    "maxFindings": 10000,
+    "minSeverity": "critical"
+  }
+}
+```
+
 ---
 
 ## LLM Provider Setup
