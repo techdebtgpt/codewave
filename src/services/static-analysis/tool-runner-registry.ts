@@ -1,4 +1,5 @@
 import { SemgrepRunner } from './semgrep-runner';
+import { QltyRunner } from './qlty-runner';
 import {
   FindingSource,
   IToolRunner,
@@ -52,18 +53,23 @@ function buildQltyPlan(
   config: StaticAnalysisConfig,
   availability: ToolAvailability
 ): ToolRunnerPlan {
+  const runnable = Boolean(
+    config.qlty.enabled && availability.qlty.available && availability.qlty.executable
+  );
   const warnings: string[] = [];
 
-  // Qlty runner is intentionally not wired yet in this phase.
-  if (config.qlty.enabled && availability.qlty.available) {
-    warnings.push('Qlty runner is not implemented yet; qlty scan skipped.');
+  if (config.qlty.enabled && !availability.qlty.available && availability.qlty.error) {
+    warnings.push(availability.qlty.error);
   }
 
   return {
     source: 'qlty',
-    runnable: false,
+    runnable,
     timeoutMs: config.qlty.timeout,
     warnings,
-    createRunner: null,
+    createRunner:
+      runnable && availability.qlty.executable
+        ? () => new QltyRunner(availability.qlty.executable!)
+        : null,
   };
 }

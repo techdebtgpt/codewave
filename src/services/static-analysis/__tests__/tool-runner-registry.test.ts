@@ -68,7 +68,7 @@ describe('buildToolRunnerPlans', () => {
     expect(semgrepPlan.warnings).toEqual(['Semgrep is not available; semgrep scan skipped.']);
   });
 
-  it('keeps qlty non-runnable and warns only when qlty is enabled and available', () => {
+  it('marks qlty runnable when qlty is enabled and available', () => {
     const plans = buildToolRunnerPlans(
       createConfig({
         qlty: {
@@ -87,9 +87,10 @@ describe('buildToolRunnerPlans', () => {
     const qltyPlan = plans[1];
 
     expect(qltyPlan.source).toBe('qlty');
-    expect(qltyPlan.runnable).toBe(false);
-    expect(qltyPlan.createRunner).toBeNull();
-    expect(qltyPlan.warnings).toEqual(['Qlty runner is not implemented yet; qlty scan skipped.']);
+    expect(qltyPlan.runnable).toBe(true);
+    expect(qltyPlan.warnings).toEqual([]);
+    expect(qltyPlan.createRunner).not.toBeNull();
+    expect(qltyPlan.createRunner?.().name).toBe('qlty');
   });
 
   it('does not warn about qlty when qlty is enabled but unavailable', () => {
@@ -112,6 +113,30 @@ describe('buildToolRunnerPlans', () => {
 
     expect(qltyPlan.runnable).toBe(false);
     expect(qltyPlan.warnings).toEqual([]);
+  });
+
+  it('surfaces qlty availability error when qlty is enabled but unavailable with explicit error', () => {
+    const plans = buildToolRunnerPlans(
+      createConfig({
+        qlty: {
+          enabled: true,
+          timeout: 15_000,
+        },
+      }),
+      createAvailability({
+        qlty: {
+          available: false,
+          executable: null,
+          installedNow: false,
+          error: 'qlty failed to install',
+        },
+      })
+    );
+    const qltyPlan = plans[1];
+
+    expect(qltyPlan.runnable).toBe(false);
+    expect(qltyPlan.createRunner).toBeNull();
+    expect(qltyPlan.warnings).toEqual(['qlty failed to install']);
   });
 
   it('keeps plan order semgrep then qlty', () => {

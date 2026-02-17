@@ -268,7 +268,7 @@ describe('StaticAnalysisService', () => {
     expect(result.summary.truncated).toBe(true);
   });
 
-  it('shows qlty warning only when qlty is enabled and available', async () => {
+  it('runs qlty when enabled and available (with semgrep disabled in this test)', async () => {
     vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
       semgrep: {
         available: true,
@@ -282,7 +282,27 @@ describe('StaticAnalysisService', () => {
       },
     });
     mockedSpawnAsync.mockResolvedValue({
-      stdout: JSON.stringify({ results: [] }),
+      stdout: JSON.stringify({
+        runs: [
+          {
+            results: [
+              {
+                ruleId: 'qlty/complexity/high',
+                level: 'warning',
+                message: { text: 'Cyclomatic complexity too high' },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: 'src/app.ts' },
+                      region: { startLine: 10, startColumn: 2 },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
       stderr: '',
       exitCode: 0,
       timedOut: false,
@@ -292,6 +312,11 @@ describe('StaticAnalysisService', () => {
       ['src/app.ts'],
       repoRoot,
       createConfig({
+        semgrep: {
+          enabled: false,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
         qlty: {
           enabled: true,
           timeout: 30_000,
@@ -299,11 +324,23 @@ describe('StaticAnalysisService', () => {
       })
     );
 
-    expect(result.summary.available.qlty).toBe(false);
-    expect(result.summary.warnings).toContain('Qlty runner is not implemented yet; qlty scan skipped.');
+    expect(mockedSpawnAsync).toHaveBeenCalledWith(
+      '/usr/bin/qlty',
+      ['check', '--sarif', '--no-progress', 'src/app.ts'],
+      { cwd: repoRoot, timeout: 30_000 }
+    );
+    expect(result.summary.available.semgrep).toBe(false);
+    expect(result.summary.available.qlty).toBe(true);
+    expect(result.summary.timing.qltyMs).toBeTypeOf('number');
+    expect(result.summary.findings[0]).toMatchObject({
+      source: 'qlty',
+      category: 'complexity',
+      severity: 'warning',
+    });
+    expect(result.rawOutputs.qlty?.exitCode).toBe(0);
   });
 
-  it('does not show qlty warning when qlty is enabled but unavailable', async () => {
+  it('does not run qlty when qlty is enabled but unavailable', async () => {
     vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
       semgrep: {
         available: true,
@@ -327,6 +364,11 @@ describe('StaticAnalysisService', () => {
       ['src/app.ts'],
       repoRoot,
       createConfig({
+        semgrep: {
+          enabled: false,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
         qlty: {
           enabled: true,
           timeout: 30_000,
@@ -334,11 +376,9 @@ describe('StaticAnalysisService', () => {
       })
     );
 
-    expect(
-      result.summary.warnings.some(
-        (warning) => warning === 'Qlty runner is not implemented yet; qlty scan skipped.'
-      )
-    ).toBe(false);
+    expect(mockedSpawnAsync).not.toHaveBeenCalled();
+    expect(result.summary.available.qlty).toBe(false);
+    expect(result.summary.warnings).not.toContain('Qlty runner is not implemented yet; qlty scan skipped.');
   });
 
   it('keeps semgrep unavailable warning text unchanged', async () => {
