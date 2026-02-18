@@ -44,6 +44,11 @@ describe('loadConfig validation behavior', () => {
     expect(loaded?.staticAnalysis?.qlty.smells.enabled).toBe(true);
     expect(loaded?.staticAnalysis?.qlty.smells.timeout).toBe(60000);
     expect(loaded?.staticAnalysis?.qlty.smells.includeDuplication).toBe(false);
+    expect(loaded?.staticAnalysis?.excludedPaths).toContain('docs/**');
+    expect(loaded?.staticAnalysis?.excludedPaths).toContain('**/package-lock.json');
+    expect(loaded?.staticAnalysis?.excludedPaths).toContain('**/Cargo.lock');
+    expect(loaded?.staticAnalysis?.excludedPaths).toContain('**/Pipfile.lock');
+    expect(loaded?.staticAnalysis?.excludedPaths).toContain('**/.terraform.lock.hcl');
   });
 
   it('supports overriding autoInstallSystemDeps', () => {

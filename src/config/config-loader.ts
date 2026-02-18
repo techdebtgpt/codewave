@@ -3,7 +3,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { DEFAULT_CONFIG } from './default-config';
+import { DEFAULT_CONFIG, STATIC_ANALYSIS_DEFAULT_EXCLUDED_PATHS } from './default-config';
 import { AppConfig } from './config.interface';
 import { ConfigValidationError, validateConfig } from './config-validator';
 
@@ -29,28 +29,7 @@ export function loadConfig(configPath?: string): AppConfig | null {
       enabled: true,
       autoInstall: true,
       autoInstallSystemDeps: false,
-      excludedPaths: [
-        '.git/**',
-        'node_modules/**',
-        '.venv/**',
-        'venv/**',
-        'env/**',
-        'dist/**',
-        'build/**',
-        'out/**',
-        'coverage/**',
-        '.next/**',
-        '.nuxt/**',
-        '.cache/**',
-        '.turbo/**',
-        '**/__tests__/**',
-        '**/test/**',
-        '**/tests/**',
-        '**/*.test.*',
-        '**/*.spec.*',
-        '**/*_test.*',
-        '**/*_spec.*',
-      ],
+      excludedPaths: [...STATIC_ANALYSIS_DEFAULT_EXCLUDED_PATHS],
       semgrep: {
         enabled: true,
         rules: ['auto'],

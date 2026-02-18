@@ -4,7 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoggerService } from '../../../common/logger';
 import { SilentTransport } from '../../../common/logger/transports/silent.transport';
-import { StaticAnalysisConfig } from '../types';
+import { IToolRunner, StaticAnalysisConfig } from '../types';
 import { spawnAsync } from '../spawn-helper';
 import { ToolInstaller } from '../tool-installer';
 import { StaticAnalysisService } from '../static-analysis.service';
@@ -39,6 +39,20 @@ function createConfig(overrides: Partial<StaticAnalysisConfig> = {}): StaticAnal
     minSeverity: 'warning',
     ...overrides,
   };
+}
+
+function createChangedLineDiff(): string {
+  return `diff --git a/src/app.ts b/src/app.ts
+index 1234567..89abcde 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -10,2 +10,3 @@
+ const old = 1;
+-const value = old;
++const value = old + 1;
++const added = true;
+ return value;
+`;
 }
 
 describe('StaticAnalysisService', () => {
@@ -78,18 +92,42 @@ describe('StaticAnalysisService', () => {
     }
   });
 
-  it('does not run semgrep during evaluation when qlty is disabled', async () => {
+  it('runs semgrep during evaluation when semgrep is enabled and qlty is disabled', async () => {
+    mockedSpawnAsync.mockResolvedValue({
+      stdout: JSON.stringify({
+        results: [
+          {
+            check_id: 'semgrep/rule',
+            path: 'src/app.ts',
+            start: { line: 1, col: 1 },
+            extra: {
+              message: 'semgrep finding',
+              severity: 'WARNING',
+              metadata: { category: 'security' },
+            },
+          },
+        ],
+      }),
+      stderr: '',
+      exitCode: 0,
+      timedOut: false,
+    });
+
     const result = await StaticAnalysisService.analyze(
       ['src/app.ts'],
       repoRoot,
       createConfig()
     );
 
-    expect(mockedSpawnAsync).not.toHaveBeenCalled();
-    expect(result.summary.counts.total).toBe(0);
-    expect(result.summary.available.semgrep).toBe(false);
+    expect(mockedSpawnAsync).toHaveBeenCalledTimes(1);
+    expect(mockedSpawnAsync).toHaveBeenCalledWith(
+      '/usr/bin/semgrep',
+      ['scan', '--json', '--quiet', '--oss-only', '--config', 'auto', 'src/app.ts'],
+      { cwd: repoRoot, timeout: 30_000 }
+    );
+    expect(result.summary.counts.total).toBe(1);
+    expect(result.summary.available.semgrep).toBe(true);
     expect(result.summary.available.qlty).toBe(false);
-    expect(result.summary.warnings).toContain('No static analysis runners available to execute.');
     expect(result.summary.timing.toolAvailabilityMs).toBeTypeOf('number');
     expect(result.summary.timing.scopeResolutionMs).toBeTypeOf('number');
     expect(result.summary.timing.postProcessMs).toBeTypeOf('number');
@@ -100,7 +138,14 @@ describe('StaticAnalysisService', () => {
     const result = await StaticAnalysisService.analyze(
       ['src/app.ts', 'src/app.test.ts'],
       repoRoot,
-      createConfig({ excludedPaths: [] })
+      createConfig({
+        excludedPaths: [],
+        semgrep: {
+          enabled: false,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+      })
     );
 
     expect(mockedSpawnAsync).not.toHaveBeenCalled();
@@ -416,6 +461,170 @@ describe('StaticAnalysisService', () => {
     expect(result.rawOutputs.qltySmells?.exitCode).toBe(1);
   });
 
+  it('runs semgrep in parallel with a serialized qlty pipeline', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: true,
+        executable: '/usr/bin/semgrep',
+        installedNow: false,
+      },
+      qlty: {
+        available: true,
+        executable: '/usr/bin/qlty',
+        installedNow: false,
+      },
+    });
+
+    let resolveSemgrep:
+      | ((value: { stdout: string; stderr: string; exitCode: number | null; timedOut: boolean }) => void)
+      | null = null;
+
+    mockedSpawnAsync.mockImplementation((command, args) => {
+      if (command === '/usr/bin/semgrep') {
+        return new Promise((resolve) => {
+          resolveSemgrep = resolve;
+        });
+      }
+
+      if (command === '/usr/bin/qlty' && args[0] === 'check') {
+        return Promise.resolve({
+          stdout: JSON.stringify({
+            runs: [
+              {
+                results: [
+                  {
+                    ruleId: 'qlty/check/parallel',
+                    level: 'warning',
+                    message: { text: 'qlty check finding' },
+                    locations: [
+                      {
+                        physicalLocation: {
+                          artifactLocation: { uri: 'src/app.ts' },
+                          region: { startLine: 11, startColumn: 1 },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+          timedOut: false,
+        });
+      }
+
+      if (command === '/usr/bin/qlty' && args[0] === 'smells') {
+        return Promise.resolve({
+          stdout: JSON.stringify({
+            runs: [
+              {
+                results: [
+                  {
+                    ruleId: 'qlty/smells/parallel',
+                    level: 'warning',
+                    message: { text: 'qlty smells finding' },
+                    locations: [
+                      {
+                        physicalLocation: {
+                          artifactLocation: { uri: 'src/app.ts' },
+                          region: { startLine: 12, startColumn: 1 },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+          timedOut: false,
+        });
+      }
+
+      return Promise.resolve({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        timedOut: false,
+      });
+    });
+
+    const analyzePromise = StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig({
+        semgrep: {
+          enabled: true,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+        qlty: {
+          enabled: true,
+          timeout: 30_000,
+          smells: {
+            enabled: true,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
+        },
+        minSeverity: 'info',
+      })
+    );
+
+    for (let i = 0; i < 20; i += 1) {
+      const qltyCallCount = mockedSpawnAsync.mock.calls.filter((call) => call[0] === '/usr/bin/qlty')
+        .length;
+      if (qltyCallCount >= 2) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    const semgrepCalls = mockedSpawnAsync.mock.calls.filter((call) => call[0] === '/usr/bin/semgrep');
+    const qltyCalls = mockedSpawnAsync.mock.calls.filter((call) => call[0] === '/usr/bin/qlty');
+
+    expect(semgrepCalls).toHaveLength(1);
+    expect(qltyCalls).toHaveLength(2);
+    expect(qltyCalls[0]?.[1]).toEqual(['check', '--sarif', '--no-progress', 'src/app.ts']);
+    expect(qltyCalls[1]?.[1]).toEqual([
+      'smells',
+      '--sarif',
+      '--quiet',
+      '--no-snippets',
+      'src/app.ts',
+    ]);
+    expect(resolveSemgrep).not.toBeNull();
+
+    resolveSemgrep!({
+      stdout: JSON.stringify({
+        results: [
+          {
+            check_id: 'semgrep/parallel',
+            path: 'src/app.ts',
+            start: { line: 13, col: 1 },
+            extra: {
+              message: 'semgrep finding',
+              severity: 'WARNING',
+              metadata: { category: 'security' },
+            },
+          },
+        ],
+      }),
+      stderr: '',
+      exitCode: 0,
+      timedOut: false,
+    });
+
+    const result = await analyzePromise;
+
+    expect(result.summary.findings.some((finding) => finding.runnerId === 'semgrep')).toBe(true);
+    expect(result.summary.findings.some((finding) => finding.runnerId === 'qlty-check')).toBe(true);
+    expect(result.summary.findings.some((finding) => finding.runnerId === 'qlty-smells')).toBe(true);
+  });
+
   it('does not run qlty when qlty is enabled but unavailable', async () => {
     vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
       semgrep: {
@@ -456,12 +665,13 @@ describe('StaticAnalysisService', () => {
     expect(result.summary.warnings).not.toContain('Qlty runner is not implemented yet; qlty scan skipped.');
   });
 
-  it('does not add semgrep unavailable warnings while semgrep execution is disabled', async () => {
+  it('surfaces semgrep availability error when semgrep is enabled but unavailable', async () => {
     vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
       semgrep: {
         available: false,
         executable: null,
         installedNow: false,
+        error: 'semgrep failed to install',
       },
       qlty: {
         available: false,
@@ -478,7 +688,237 @@ describe('StaticAnalysisService', () => {
 
     expect(mockedSpawnAsync).not.toHaveBeenCalled();
     expect(result.summary.available.semgrep).toBe(false);
-    expect(result.summary.warnings).not.toContain('Semgrep is not available; semgrep scan skipped.');
+    expect(result.summary.warnings).toContain('semgrep failed to install');
+  });
+
+  it('keeps only changed-line findings for qlty check and qlty smells', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: true,
+        executable: '/usr/bin/semgrep',
+        installedNow: false,
+      },
+      qlty: {
+        available: true,
+        executable: '/usr/bin/qlty',
+        installedNow: false,
+      },
+    });
+
+    mockedSpawnAsync
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'qlty/check/changed-line',
+                  level: 'warning',
+                  message: { text: 'changed line finding' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 11, startColumn: 1 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'qlty/check/unchanged-line',
+                  level: 'warning',
+                  message: { text: 'unchanged line finding' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 14, startColumn: 1 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 1,
+        timedOut: false,
+      })
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'qlty/smells/changed-line',
+                  level: 'warning',
+                  message: { text: 'changed smell' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 12, startColumn: 1 },
+                      },
+                    },
+                  ],
+                },
+                {
+                  ruleId: 'qlty/smells/file-level',
+                  level: 'warning',
+                  message: { text: 'file level smell' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 1, startColumn: 1 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 1,
+        timedOut: false,
+      });
+
+    const result = await StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig({
+        semgrep: {
+          enabled: false,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+        qlty: {
+          enabled: true,
+          timeout: 30_000,
+          smells: {
+            enabled: true,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
+        },
+      }),
+      {
+        commitDiff: createChangedLineDiff(),
+      }
+    );
+
+    expect(result.summary.findings).toHaveLength(2);
+    expect(result.summary.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ runnerId: 'qlty-check', ruleId: 'qlty/check/changed-line' }),
+        expect.objectContaining({ runnerId: 'qlty-smells', ruleId: 'qlty/smells/changed-line' }),
+      ])
+    );
+    expect(result.summary.findings.some((finding) => finding.ruleId === 'qlty/check/unchanged-line')).toBe(
+      false
+    );
+    expect(result.summary.findings.some((finding) => finding.ruleId === 'qlty/smells/file-level')).toBe(
+      false
+    );
+  });
+
+  it('applies changed-line filtering to semgrep findings when semgrep findings are provided', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: true,
+        executable: '/usr/bin/semgrep',
+        installedNow: false,
+      },
+      qlty: {
+        available: false,
+        executable: null,
+        installedNow: false,
+      },
+    });
+
+    const semgrepRunner: IToolRunner = {
+      name: 'semgrep',
+      scan: vi.fn().mockResolvedValue({
+        findings: [
+          {
+            source: 'semgrep',
+            runnerId: 'semgrep',
+            file: 'src/app.ts',
+            line: 11,
+            column: 1,
+            message: 'changed semgrep finding',
+            severity: 'warning',
+            category: 'security',
+            ruleId: 'semgrep.changed',
+          },
+          {
+            source: 'semgrep',
+            runnerId: 'semgrep',
+            file: 'src/app.ts',
+            line: 14,
+            column: 1,
+            message: 'unchanged semgrep finding',
+            severity: 'warning',
+            category: 'security',
+            ruleId: 'semgrep.unchanged',
+          },
+        ],
+        rawOutput: {
+          stdout: JSON.stringify({ results: [] }),
+          stderr: '',
+          exitCode: 0,
+          timedOut: false,
+        },
+      }),
+    };
+
+    vi.spyOn(StaticAnalysisService as any, 'getToolRunnerPlans').mockReturnValue([
+      {
+        id: 'semgrep',
+        source: 'semgrep',
+        runnable: true,
+        timeoutMs: 30_000,
+        warnings: [],
+        createRunner: () => semgrepRunner,
+      },
+    ]);
+
+    const result = await StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig({
+        semgrep: {
+          enabled: true,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+        qlty: {
+          enabled: false,
+          timeout: 30_000,
+          smells: {
+            enabled: false,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
+        },
+      }),
+      {
+        commitDiff: createChangedLineDiff(),
+      }
+    );
+
+    expect(mockedSpawnAsync).not.toHaveBeenCalled();
+    expect(result.summary.findings).toHaveLength(1);
+    expect(result.summary.findings[0]).toMatchObject({
+      runnerId: 'semgrep',
+      ruleId: 'semgrep.changed',
+      line: 11,
+    });
+    expect(result.summary.findings.some((finding) => finding.ruleId === 'semgrep.unchanged')).toBe(
+      false
+    );
   });
 
   it('returns immediately when static analysis is disabled', async () => {

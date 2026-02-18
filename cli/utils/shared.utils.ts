@@ -247,25 +247,137 @@ async function writeStaticAnalysisArtifacts(
   if (rawOutputs.semgrep) {
     await fs.writeFile(
       path.join(staticDir, 'raw-semgrep.json'),
-      JSON.stringify(rawOutputs.semgrep, null, 2)
+      JSON.stringify(formatRawOutputForArtifact(rawOutputs.semgrep), null, 2)
     );
     references.rawSemgrep = 'static-analysis/raw-semgrep.json';
   }
 
   if (rawOutputs.qlty) {
-    await fs.writeFile(path.join(staticDir, 'raw-qlty.json'), JSON.stringify(rawOutputs.qlty, null, 2));
+    await fs.writeFile(
+      path.join(staticDir, 'raw-qlty.json'),
+      JSON.stringify(formatRawOutputForArtifact(rawOutputs.qlty), null, 2)
+    );
     references.rawQlty = 'static-analysis/raw-qlty.json';
   }
 
   if (rawOutputs.qltySmells) {
     await fs.writeFile(
       path.join(staticDir, 'raw-qlty-smells.json'),
-      JSON.stringify(rawOutputs.qltySmells, null, 2)
+      JSON.stringify(formatRawOutputForArtifact(rawOutputs.qltySmells), null, 2)
     );
     references.rawQltySmells = 'static-analysis/raw-qlty-smells.json';
   }
 
   return references;
+}
+
+export function formatRawOutputForArtifact(rawOutput: {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+}): {
+  stdout: {
+    format: 'json' | 'text';
+    value: unknown;
+    lines?: string[];
+  };
+  stderr: {
+    format: 'json' | 'text';
+    value: unknown;
+    lines?: string[];
+  };
+  exitCode: number | null;
+  timedOut: boolean;
+} {
+  const parsedStdout = formatOutputStream(rawOutput.stdout);
+  const parsedStderr = formatOutputStream(rawOutput.stderr);
+
+  return {
+    stdout: parsedStdout,
+    stderr: parsedStderr,
+    exitCode: rawOutput.exitCode,
+    timedOut: rawOutput.timedOut,
+  };
+}
+
+function formatOutputStream(value: string): {
+  format: 'json' | 'text';
+  value: unknown;
+  lines?: string[];
+} {
+  const parsedJson = parseJsonIfPossible(value);
+  if (parsedJson !== null) {
+    return { format: 'json', value: parsedJson };
+  }
+
+  const lines = splitIntoReadableLines(value);
+  return {
+    format: 'text',
+    value,
+    lines,
+  };
+}
+
+function parseJsonIfPossible(value: string): unknown | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Fall through to mixed-output extraction.
+  }
+
+  const candidates: string[] = [];
+
+  const jsonFenceMatch = trimmed.match(/```json\s*([\s\S]*?)\s*```/i);
+  if (jsonFenceMatch?.[1]) {
+    candidates.push(jsonFenceMatch[1].trim());
+  }
+
+  const firstObject = trimmed.indexOf('{');
+  const lastObject = trimmed.lastIndexOf('}');
+  if (firstObject >= 0 && lastObject > firstObject) {
+    candidates.push(trimmed.slice(firstObject, lastObject + 1));
+  }
+
+  const firstArray = trimmed.indexOf('[');
+  const lastArray = trimmed.lastIndexOf(']');
+  if (firstArray >= 0 && lastArray > firstArray) {
+    candidates.push(trimmed.slice(firstArray, lastArray + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Try next candidate.
+    }
+  }
+
+  return null;
+}
+
+function splitIntoReadableLines(value: string): string[] {
+  const sourceLines = value.split(/\r?\n/);
+  const wrappedLines: string[] = [];
+  const maxLineLength = 220;
+
+  for (const line of sourceLines) {
+    if (line.length <= maxLineLength) {
+      wrappedLines.push(line);
+      continue;
+    }
+
+    for (let i = 0; i < line.length; i += maxLineLength) {
+      wrappedLines.push(line.slice(i, i + maxLineLength));
+    }
+  }
+
+  return wrappedLines;
 }
 
 /**

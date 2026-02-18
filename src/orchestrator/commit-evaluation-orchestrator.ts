@@ -138,7 +138,10 @@ export class CommitEvaluationOrchestrator {
         staticAnalysis = await StaticAnalysisService.analyze(
           context.filesChanged || [],
           context.repoPath || process.cwd(),
-          staticAnalysisConfig
+          staticAnalysisConfig,
+          {
+            commitDiff: context.commitDiff,
+          }
         );
         StaticAnalysisService.logOutput(staticAnalysis.summary, outputMode);
       } catch (error) {

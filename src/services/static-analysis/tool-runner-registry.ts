@@ -1,5 +1,6 @@
 import { QltyRunner } from './qlty-runner';
 import { QltySmellsRunner } from './qlty-smells-runner';
+import { SemgrepRunner } from './semgrep-runner';
 import {
   FindingSource,
   IToolRunner,
@@ -30,16 +31,27 @@ export function buildToolRunnerPlans(
 
 function buildSemgrepPlan(
   config: StaticAnalysisConfig,
-  _availability: ToolAvailability
+  availability: ToolAvailability
 ): ToolRunnerPlan {
-  // Temporary rollout mode: keep semgrep out of evaluation while qlty is stabilized.
+  const runnable = Boolean(
+    config.semgrep.enabled && availability.semgrep.available && availability.semgrep.executable
+  );
+  const warnings: string[] = [];
+
+  if (config.semgrep.enabled && !availability.semgrep.available && availability.semgrep.error) {
+    warnings.push(availability.semgrep.error);
+  }
+
   return {
     id: 'semgrep',
     source: 'semgrep',
-    runnable: false,
+    runnable,
     timeoutMs: config.semgrep.timeout,
-    warnings: [],
-    createRunner: null,
+    warnings,
+    createRunner:
+      runnable && availability.semgrep.executable
+        ? () => new SemgrepRunner(availability.semgrep.executable!, config.semgrep.rules)
+        : null,
   };
 }
 

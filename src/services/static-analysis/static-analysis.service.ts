@@ -1,7 +1,11 @@
 import { LoggerService } from '../../common/logger';
 import { FileScopeResolver } from './file-scope-resolver';
 import { ToolInstaller } from './tool-installer';
-import { buildToolRunnerPlans } from './tool-runner-registry';
+import { buildToolRunnerPlans, ToolRunnerPlan } from './tool-runner-registry';
+import {
+  findingMatchesChangedLines,
+  parseChangedLineRangesFromUnifiedDiff,
+} from './changed-lines-scope';
 import {
   FindingSeverity,
   IToolRunner,
@@ -31,11 +35,29 @@ export interface StaticAnalysisResult {
   rawOutputs: RawToolOutput;
 }
 
+export interface StaticAnalysisInput {
+  commitDiff?: string;
+}
+
+interface PlanExecutionResult {
+  plan: ToolRunnerPlan;
+  elapsedMs: number;
+  findings: StaticAnalysisFinding[];
+  rawOutput?: {
+    stdout: string;
+    stderr: string;
+    exitCode: number | null;
+    timedOut: boolean;
+  };
+  error?: unknown;
+}
+
 export class StaticAnalysisService {
   static async analyze(
     filesChanged: string[],
     repoPath: string,
-    config: StaticAnalysisConfig
+    config: StaticAnalysisConfig,
+    input: StaticAnalysisInput = {}
   ): Promise<StaticAnalysisResult> {
     const startTime = Date.now();
     const warnings: string[] = [];
@@ -79,7 +101,7 @@ export class StaticAnalysisService {
       toolAvailabilityMs = Date.now() - availabilityStart;
     }
 
-    const toolRunnerPlans = buildToolRunnerPlans(config, availability);
+    const toolRunnerPlans = this.getToolRunnerPlans(config, availability);
 
     effectiveAvailability = {
       semgrep: toolRunnerPlans.some((plan) => plan.source === 'semgrep' && plan.runnable),
@@ -140,38 +162,69 @@ export class StaticAnalysisService {
     let sawSemgrep = false;
     let sawQlty = false;
     const allFindings: StaticAnalysisFinding[] = [];
+    const semgrepPlan = runnablePlans.find((plan) => plan.id === 'semgrep') ?? null;
+    const qltyCheckPlan = runnablePlans.find((plan) => plan.id === 'qlty-check') ?? null;
+    const qltySmellsPlan = runnablePlans.find((plan) => plan.id === 'qlty-smells') ?? null;
 
-    for (const plan of runnablePlans) {
-      const runner: IToolRunner = plan.createRunner!();
-      const toolStart = Date.now();
-      try {
-        const result = await runner.scan(scope.scanFiles, repoPath, plan.timeoutMs);
-        const elapsedMs = Date.now() - toolStart;
-        allFindings.push(...result.findings);
+    const semgrepExecutionPromise = semgrepPlan
+      ? this.executePlan(semgrepPlan, scope.scanFiles, repoPath)
+      : Promise.resolve<PlanExecutionResult | null>(null);
 
-        if (plan.source === 'semgrep') {
-          sawSemgrep = true;
-          semgrepMs += elapsedMs;
-          rawOutputs.semgrep = result.rawOutput;
-          warnings.push(...this.extractSemgrepEngineWarnings(result.rawOutput.stdout));
-        } else if (plan.id === 'qlty-check') {
-          sawQlty = true;
-          qltyMs += elapsedMs;
-          rawOutputs.qlty = result.rawOutput;
-        } else if (plan.id === 'qlty-smells') {
-          sawQlty = true;
-          qltyMs += elapsedMs;
-          rawOutputs.qltySmells = result.rawOutput;
-        }
-      } catch (error) {
+    const qltyExecutionPromise = this.executeQltyPipeline(
+      qltyCheckPlan,
+      qltySmellsPlan,
+      scope.scanFiles,
+      repoPath
+    );
+
+    const [semgrepExecution, qltyExecutions] = await Promise.all([
+      semgrepExecutionPromise,
+      qltyExecutionPromise,
+    ]);
+
+    const orderedExecutions = [semgrepExecution, ...qltyExecutions].filter(
+      (execution): execution is PlanExecutionResult => execution !== null
+    );
+
+    for (const execution of orderedExecutions) {
+      const { plan, elapsedMs } = execution;
+
+      if (execution.error) {
         warnings.push(
-          `${plan.id} scan failed: ${error instanceof Error ? error.message : String(error)}`
+          `${plan.id} scan failed: ${
+            execution.error instanceof Error ? execution.error.message : String(execution.error)
+          }`
         );
+        continue;
+      }
+
+      allFindings.push(...execution.findings);
+
+      if (plan.source === 'semgrep') {
+        sawSemgrep = true;
+        semgrepMs += elapsedMs;
+        rawOutputs.semgrep = execution.rawOutput;
+        const semgrepStdout = execution.rawOutput?.stdout || '';
+        warnings.push(...this.extractSemgrepEngineWarnings(semgrepStdout));
+      } else if (plan.id === 'qlty-check') {
+        sawQlty = true;
+        qltyMs += elapsedMs;
+        rawOutputs.qlty = execution.rawOutput;
+      } else if (plan.id === 'qlty-smells') {
+        sawQlty = true;
+        qltyMs += elapsedMs;
+        rawOutputs.qltySmells = execution.rawOutput;
       }
     }
 
     const postProcessStart = Date.now();
-    const deduplicated = this.deduplicate(allFindings);
+    const changedLineFiltered = this.filterByChangedLines(
+      allFindings,
+      repoPath,
+      input.commitDiff,
+      warnings
+    );
+    const deduplicated = this.deduplicate(changedLineFiltered);
     const severityFiltered = this.filterByMinSeverity(deduplicated, config.minSeverity);
     const sorted = this.sortFindings(severityFiltered);
     const totalBeforeCap = sorted.length;
@@ -185,7 +238,7 @@ export class StaticAnalysisService {
     const totalMs = Date.now() - startTime;
     const semgrepTiming = sawSemgrep ? semgrepMs : null;
     const qltyTiming = sawQlty ? qltyMs : null;
-    const runnerMs = (semgrepTiming || 0) + (qltyTiming || 0);
+    const runnerMs = Math.max(semgrepTiming || 0, qltyTiming || 0);
     const overheadMs = Math.max(
       0,
       totalMs - toolAvailabilityMs - scopeResolutionMs - postProcessMs - runnerMs
@@ -430,6 +483,89 @@ export class StaticAnalysisService {
       merged.add(pattern);
     }
     return Array.from(merged);
+  }
+
+  private static getToolRunnerPlans(config: StaticAnalysisConfig, availability: ToolAvailability) {
+    return buildToolRunnerPlans(config, availability);
+  }
+
+  private static async executePlan(
+    plan: ToolRunnerPlan,
+    scanFiles: string[],
+    repoPath: string
+  ): Promise<PlanExecutionResult> {
+    const runner: IToolRunner = plan.createRunner!();
+    const toolStart = Date.now();
+    try {
+      const result = await runner.scan(scanFiles, repoPath, plan.timeoutMs);
+      return {
+        plan,
+        elapsedMs: Date.now() - toolStart,
+        findings: result.findings,
+        rawOutput: result.rawOutput,
+      };
+    } catch (error) {
+      return {
+        plan,
+        elapsedMs: Date.now() - toolStart,
+        findings: [],
+        error,
+      };
+    }
+  }
+
+  private static async executeQltyPipeline(
+    qltyCheckPlan: ToolRunnerPlan | null,
+    qltySmellsPlan: ToolRunnerPlan | null,
+    scanFiles: string[],
+    repoPath: string
+  ): Promise<PlanExecutionResult[]> {
+    const executions: PlanExecutionResult[] = [];
+
+    if (qltyCheckPlan) {
+      executions.push(await this.executePlan(qltyCheckPlan, scanFiles, repoPath));
+    }
+
+    if (qltySmellsPlan) {
+      executions.push(await this.executePlan(qltySmellsPlan, scanFiles, repoPath));
+    }
+
+    return executions;
+  }
+
+  private static filterByChangedLines(
+    findings: StaticAnalysisFinding[],
+    repoPath: string,
+    commitDiff: string | undefined,
+    warnings: string[]
+  ): StaticAnalysisFinding[] {
+    if (findings.length === 0) {
+      return findings;
+    }
+
+    if (!commitDiff || !commitDiff.trim()) {
+      warnings.push('Changed-line filtering skipped: commit diff was not provided.');
+      return findings;
+    }
+
+    const parsed = parseChangedLineRangesFromUnifiedDiff(commitDiff);
+    if (!parsed.parseable) {
+      warnings.push('Changed-line filtering skipped: commit diff could not be parsed.');
+      return findings;
+    }
+
+    const filtered = findings.filter((finding) =>
+      findingMatchesChangedLines(finding.file, finding.line, parsed.rangesByFile, repoPath)
+    );
+    const droppedCount = findings.length - filtered.length;
+
+    if (droppedCount > 0) {
+      warnings.push(
+        `Changed-line filtering dropped ${droppedCount} finding(s) without a changed line match.`
+      );
+    }
+
+    return filtered;
   }
 
   private static deduplicate(findings: StaticAnalysisFinding[]): StaticAnalysisFinding[] {

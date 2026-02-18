@@ -45,14 +45,52 @@ function createAvailability(overrides: Partial<ToolAvailability> = {}): ToolAvai
 }
 
 describe('buildToolRunnerPlans', () => {
-  it('keeps semgrep non-runnable even when enabled and available', () => {
+  it('marks semgrep runnable when enabled and available', () => {
     const plans = buildToolRunnerPlans(createConfig(), createAvailability());
     const semgrepPlan = plans[0];
 
     expect(semgrepPlan.id).toBe('semgrep');
     expect(semgrepPlan.source).toBe('semgrep');
+    expect(semgrepPlan.runnable).toBe(true);
+    expect(semgrepPlan.warnings).toEqual([]);
+    expect(semgrepPlan.createRunner).not.toBeNull();
+    expect(semgrepPlan.createRunner?.().name).toBe('semgrep');
+  });
+
+  it('does not run semgrep when semgrep is disabled in config', () => {
+    const plans = buildToolRunnerPlans(
+      createConfig({
+        semgrep: {
+          enabled: false,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+      }),
+      createAvailability()
+    );
+
+    const semgrepPlan = plans[0];
     expect(semgrepPlan.runnable).toBe(false);
     expect(semgrepPlan.warnings).toEqual([]);
+    expect(semgrepPlan.createRunner).toBeNull();
+  });
+
+  it('surfaces semgrep availability error when semgrep is enabled but unavailable', () => {
+    const plans = buildToolRunnerPlans(
+      createConfig(),
+      createAvailability({
+        semgrep: {
+          available: false,
+          executable: null,
+          installedNow: false,
+          error: 'semgrep failed to install',
+        },
+      })
+    );
+
+    const semgrepPlan = plans[0];
+    expect(semgrepPlan.runnable).toBe(false);
+    expect(semgrepPlan.warnings).toEqual(['semgrep failed to install']);
     expect(semgrepPlan.createRunner).toBeNull();
   });
 
