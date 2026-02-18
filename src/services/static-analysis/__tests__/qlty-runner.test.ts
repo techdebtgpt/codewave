@@ -1,3 +1,4 @@
+import fs, { PathLike } from 'fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoggerService } from '../../../common/logger';
 import { SilentTransport } from '../../../common/logger/transports/silent.transport';
@@ -9,15 +10,18 @@ vi.mock('../spawn-helper', () => ({
 }));
 
 const mockedSpawnAsync = vi.mocked(spawnAsync);
+let existsSyncSpy: ReturnType<typeof vi.spyOn>;
 
 describe('QltyRunner', () => {
   beforeEach(() => {
     mockedSpawnAsync.mockReset();
+    existsSyncSpy = vi.spyOn(fs, 'existsSync').mockReturnValue(false);
     LoggerService.setTransport(new SilentTransport());
     LoggerService.setLevel('debug');
   });
 
   afterEach(() => {
+    existsSyncSpy.mockRestore();
     LoggerService.resetForTests();
   });
 
@@ -71,6 +75,7 @@ describe('QltyRunner', () => {
     expect(result.findings).toEqual([
       {
         source: 'qlty',
+        runnerId: 'qlty-check',
         file: 'src/db.ts',
         line: 12,
         column: 7,
@@ -227,6 +232,74 @@ describe('QltyRunner', () => {
     expect(result.findings).toHaveLength(1);
   });
 
+  it('accepts qlty init with non-zero exit when config file was created', async () => {
+    existsSyncSpy.mockImplementation((targetPath: PathLike) =>
+      String(targetPath).endsWith('/.qlty/qlty.toml')
+    );
+
+    mockedSpawnAsync
+      .mockResolvedValueOnce({
+        stdout: '',
+        stderr: 'Qlty must be set up in this repository. Try: qlty init',
+        exitCode: 99,
+        timedOut: false,
+      })
+      .mockResolvedValueOnce({
+        stdout: 'initialized with warning',
+        stderr: 'IO error: not a terminal',
+        exitCode: 99,
+        timedOut: false,
+      })
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'qlty/style/rule',
+                  level: 'warning',
+                  message: { text: 'format issue' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 1, startColumn: 1 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 1,
+        timedOut: false,
+      });
+
+    const runner = new QltyRunner('/usr/bin/qlty');
+    const result = await runner.scan(['src/app.ts'], '/repo', 30_000);
+
+    expect(mockedSpawnAsync).toHaveBeenCalledTimes(3);
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      1,
+      '/usr/bin/qlty',
+      ['check', '--sarif', '--no-progress', 'src/app.ts'],
+      { cwd: '/repo', timeout: 30_000 }
+    );
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(2, '/usr/bin/qlty', ['init'], {
+      cwd: '/repo',
+      timeout: 30_000,
+    });
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      3,
+      '/usr/bin/qlty',
+      ['check', '--sarif', '--no-progress', 'src/app.ts'],
+      { cwd: '/repo', timeout: 30_000 }
+    );
+    expect(result.findings).toHaveLength(1);
+  });
+
   it('returns empty findings when qlty init fails and does not throw', async () => {
     mockedSpawnAsync
       .mockResolvedValueOnce({
@@ -350,5 +423,145 @@ describe('QltyRunner', () => {
     expect(result.findings).toHaveLength(2);
     expect(result.findings[0].fixable).toBe(true);
     expect(result.findings[1].fixable).toBe(true);
+  });
+
+  it('runs qlty install and retries check when initial check has zero findings', async () => {
+    mockedSpawnAsync
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({ runs: [{ results: [] }] }),
+        stderr: '',
+        exitCode: 0,
+        timedOut: false,
+      })
+      .mockResolvedValueOnce({
+        stdout: 'installed',
+        stderr: '',
+        exitCode: 0,
+        timedOut: false,
+      })
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'qlty/style/rule',
+                  level: 'note',
+                  message: { text: 'format issue' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 1, startColumn: 1 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 0,
+        timedOut: false,
+      });
+
+    const runner = new QltyRunner('/usr/bin/qlty');
+    const result = await runner.scan(['src/app.ts'], '/repo-bootstrap', 30_000);
+
+    expect(mockedSpawnAsync).toHaveBeenCalledTimes(3);
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      1,
+      '/usr/bin/qlty',
+      ['check', '--sarif', '--no-progress', 'src/app.ts'],
+      { cwd: '/repo-bootstrap', timeout: 30_000 }
+    );
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      2,
+      '/usr/bin/qlty',
+      ['install'],
+      { cwd: '/repo-bootstrap', timeout: 30_000 }
+    );
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      3,
+      '/usr/bin/qlty',
+      ['check', '--sarif', '--no-progress', 'src/app.ts'],
+      { cwd: '/repo-bootstrap', timeout: 30_000 }
+    );
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]).toMatchObject({
+      runnerId: 'qlty-check',
+      ruleId: 'qlty/style/rule',
+    });
+  });
+
+  it('runs qlty install and retries check when initial check is non-zero with zero findings', async () => {
+    mockedSpawnAsync
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({ runs: [{ results: [] }] }),
+        stderr: 'plugin setup incomplete',
+        exitCode: 2,
+        timedOut: false,
+      })
+      .mockResolvedValueOnce({
+        stdout: 'installed',
+        stderr: '',
+        exitCode: 0,
+        timedOut: false,
+      })
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'qlty/security/rule',
+                  level: 'warning',
+                  message: { text: 'security issue' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 12, startColumn: 3 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 1,
+        timedOut: false,
+      });
+
+    const runner = new QltyRunner('/usr/bin/qlty');
+    const result = await runner.scan(['src/app.ts'], '/repo-bootstrap-nonzero', 30_000);
+
+    expect(mockedSpawnAsync).toHaveBeenCalledTimes(3);
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      1,
+      '/usr/bin/qlty',
+      ['check', '--sarif', '--no-progress', 'src/app.ts'],
+      { cwd: '/repo-bootstrap-nonzero', timeout: 30_000 }
+    );
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      2,
+      '/usr/bin/qlty',
+      ['install'],
+      { cwd: '/repo-bootstrap-nonzero', timeout: 30_000 }
+    );
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      3,
+      '/usr/bin/qlty',
+      ['check', '--sarif', '--no-progress', 'src/app.ts'],
+      { cwd: '/repo-bootstrap-nonzero', timeout: 30_000 }
+    );
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]).toMatchObject({
+      runnerId: 'qlty-check',
+      ruleId: 'qlty/security/rule',
+    });
   });
 });
