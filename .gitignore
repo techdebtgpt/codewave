@@ -37,3 +37,15 @@ coverage
 .archdoc.config.json
 
 .idea
+
+
+# Using only for testing for now
+.venv-semgrep
+.qlty
+!.qlty/
+.qlty/*
+!.qlty/qlty.toml
+!.qlty/.gitignore
+
+#Serena - MCP
+.serena/

@@ -138,6 +138,30 @@ describe('ToolInstaller', () => {
     expect(qltyInstallSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('does not reuse cache when autoInstallSystemDeps mode changes', async () => {
+    vi.spyOn(ToolInstaller, 'findExecutable').mockReturnValue(null);
+    const semgrepInstallSpy = vi.spyOn(ToolInstaller, 'installSemgrep').mockReturnValue({
+      success: true,
+      executable: '/managed/semgrep',
+    });
+    const qltyInstallSpy = vi.spyOn(ToolInstaller, 'installQlty').mockReturnValue({
+      success: true,
+      executable: '/managed/qlty',
+    });
+
+    const first = await ToolInstaller.ensureAvailable(true, false);
+    const second = await ToolInstaller.ensureAvailable(true, true);
+
+    expect(first.semgrep.available).toBe(true);
+    expect(first.qlty.available).toBe(true);
+    expect(second.semgrep.available).toBe(true);
+    expect(second.qlty.available).toBe(true);
+    expect(semgrepInstallSpy).toHaveBeenCalledTimes(2);
+    expect(qltyInstallSpy).toHaveBeenCalledTimes(2);
+    expect(qltyInstallSpy).toHaveBeenNthCalledWith(1, false);
+    expect(qltyInstallSpy).toHaveBeenNthCalledWith(2, true);
+  });
+
   it('findExecutable resolves a tool from system path first', () => {
     const lookupCommand = process.platform === 'win32' ? 'where' : 'which';
     const binaryName = process.platform === 'win32' ? 'semgrep.exe' : 'semgrep';

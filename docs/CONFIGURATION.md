@@ -387,10 +387,16 @@ codewave config set verbose true
 `staticAnalysis` configuration is validated at runtime when `.codewave.config.json` is loaded.
 If values are invalid, CodeWave fails fast and reports field-level errors.
 
+For deterministic `qlty check` results across machines, commit the project-level qlty config:
+
+- `.qlty/qlty.toml` must be tracked in git
+- avoid relying on per-user generated `.qlty` state
+
 **Constraints:**
 
 - `staticAnalysis.enabled`: boolean
 - `staticAnalysis.autoInstall`: boolean
+- `staticAnalysis.autoInstallSystemDeps`: boolean
 - `staticAnalysis.excludedPaths`: array of non-empty strings
 - `staticAnalysis.semgrep.enabled`: boolean
 - `staticAnalysis.semgrep.rules`: array of non-empty strings
@@ -398,6 +404,9 @@ If values are invalid, CodeWave fails fast and reports field-level errors.
 - `staticAnalysis.semgrep.timeout`: integer `>= 1`
 - `staticAnalysis.qlty.enabled`: boolean
 - `staticAnalysis.qlty.timeout`: integer `>= 1`
+- `staticAnalysis.qlty.smells.enabled`: boolean
+- `staticAnalysis.qlty.smells.timeout`: integer `>= 1`
+- `staticAnalysis.qlty.smells.includeDuplication`: boolean
 - `staticAnalysis.maxFindings`: integer in `[1, 5000]`
 - `staticAnalysis.minSeverity`: one of `error`, `warning`, `info`
 
@@ -408,6 +417,7 @@ If values are invalid, CodeWave fails fast and reports field-level errors.
   "staticAnalysis": {
     "enabled": true,
     "autoInstall": false,
+    "autoInstallSystemDeps": false,
     "excludedPaths": ["node_modules/**", "dist/**"],
     "semgrep": {
       "enabled": true,
@@ -415,8 +425,13 @@ If values are invalid, CodeWave fails fast and reports field-level errors.
       "timeout": 60000
     },
     "qlty": {
-      "enabled": false,
-      "timeout": 60000
+      "enabled": true,
+      "timeout": 60000,
+      "smells": {
+        "enabled": true,
+        "timeout": 60000,
+        "includeDuplication": true
+      }
     },
     "maxFindings": 500,
     "minSeverity": "warning"
@@ -430,10 +445,20 @@ If values are invalid, CodeWave fails fast and reports field-level errors.
 {
   "staticAnalysis": {
     "enabled": "yes",
+    "autoInstallSystemDeps": "no",
     "semgrep": {
       "enabled": true,
       "rules": [],
       "timeout": 0
+    },
+    "qlty": {
+      "enabled": true,
+      "timeout": 60000,
+      "smells": {
+        "enabled": "yes",
+        "timeout": 0,
+        "includeDuplication": "sometimes"
+      }
     },
     "maxFindings": 10000,
     "minSeverity": "critical"

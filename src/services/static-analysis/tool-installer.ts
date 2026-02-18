@@ -1,4 +1,5 @@
 import * as childProcess from 'child_process';
+import { LoggerService } from '../../common/logger';
 import { ToolAvailability, ToolStatus } from './types';
 import {
   findExecutable as resolveExecutable,
@@ -13,6 +14,8 @@ import {
   InstallResult,
 } from './tool-installation';
 
+const STATIC_ANALYSIS_LOG_CATEGORY = 'static-analysis';
+
 export class ToolInstaller {
   private static readonly defaultCommandRunner: CommandRunner = (command, args) => {
     return childProcess.spawnSync(command, args, {
@@ -22,7 +25,6 @@ export class ToolInstaller {
   };
 
   private static commandRunner: CommandRunner = ToolInstaller.defaultCommandRunner;
-
   /**
    * Test helper to clear process-level cache between tests.
    */
@@ -58,30 +60,44 @@ export class ToolInstaller {
     });
   }
 
-  static installQlty(): InstallResult {
+  static installQlty(allowSystemDependenciesInstall = false): InstallResult {
     return installQltyWorkflow({
       runCommand: (command, args) => ToolInstaller.runCommand(command, args),
       isToolInstalled: (executablePath) => ToolInstaller.isToolInstalled(executablePath),
       findExecutable: (toolName) => ToolInstaller.findExecutable(toolName),
+      allowSystemDependenciesInstall,
     });
   }
 
-  static async ensureAvailable(autoInstall: boolean): Promise<ToolAvailability> {
-    return ToolInstallerCache.getOrCompute(autoInstall, () =>
-      ToolInstaller.computeAvailability(autoInstall)
+  static async ensureAvailable(
+    autoInstall: boolean,
+    autoInstallSystemDeps = false
+  ): Promise<ToolAvailability> {
+    return ToolInstallerCache.getOrCompute(autoInstall, autoInstallSystemDeps, () =>
+      ToolInstaller.computeAvailability(autoInstall, autoInstallSystemDeps)
     );
   }
 
-  private static computeAvailability(autoInstall: boolean): ToolAvailability {
+  private static computeAvailability(
+    autoInstall: boolean,
+    autoInstallSystemDeps: boolean
+  ): ToolAvailability {
     return {
-      semgrep: ToolInstaller.resolveTool('semgrep', autoInstall),
-      qlty: ToolInstaller.resolveTool('qlty', autoInstall),
+      semgrep: ToolInstaller.resolveTool('semgrep', autoInstall, autoInstallSystemDeps),
+      qlty: ToolInstaller.resolveTool('qlty', autoInstall, autoInstallSystemDeps),
     };
   }
 
-  private static resolveTool(toolName: 'semgrep' | 'qlty', autoInstall: boolean): ToolStatus {
+  private static resolveTool(
+    toolName: 'semgrep' | 'qlty',
+    autoInstall: boolean,
+    autoInstallSystemDeps: boolean
+  ): ToolStatus {
     const existing = ToolInstaller.findExecutable(toolName);
     if (existing) {
+      LoggerService.info(`${toolName} detected at ${existing}; auto-install skipped.`, {
+        category: STATIC_ANALYSIS_LOG_CATEGORY,
+      });
       return {
         available: true,
         executable: existing,
@@ -90,6 +106,9 @@ export class ToolInstaller {
     }
 
     if (!autoInstall) {
+      LoggerService.warn(`${toolName} is missing and auto-install is disabled.`, {
+        category: STATIC_ANALYSIS_LOG_CATEGORY,
+      });
       return {
         available: false,
         executable: null,
@@ -98,10 +117,21 @@ export class ToolInstaller {
       };
     }
 
+    LoggerService.info(`${toolName} not found. Starting auto-install flow.`, {
+      category: STATIC_ANALYSIS_LOG_CATEGORY,
+    });
     const installResult =
-      toolName === 'semgrep' ? ToolInstaller.installSemgrep() : ToolInstaller.installQlty();
+      toolName === 'semgrep'
+        ? ToolInstaller.installSemgrep()
+        : ToolInstaller.installQlty(autoInstallSystemDeps);
 
     if (installResult.success && installResult.executable) {
+      LoggerService.info(
+        `${toolName} auto-install succeeded at ${installResult.executable}.`,
+        {
+          category: STATIC_ANALYSIS_LOG_CATEGORY,
+        }
+      );
       return {
         available: true,
         executable: installResult.executable,
@@ -109,6 +139,12 @@ export class ToolInstaller {
       };
     }
 
+    LoggerService.warn(
+      `${toolName} auto-install failed: ${installResult.error || `Failed to install ${toolName}`}`,
+      {
+        category: STATIC_ANALYSIS_LOG_CATEGORY,
+      }
+    );
     return {
       available: false,
       executable: null,

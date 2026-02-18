@@ -67,7 +67,10 @@ export class StaticAnalysisService {
 
     const availabilityStart = Date.now();
     try {
-      availability = await ToolInstaller.ensureAvailable(config.autoInstall);
+      availability = await ToolInstaller.ensureAvailable(
+        config.autoInstall,
+        config.autoInstallSystemDeps
+      );
     } catch (error) {
       warnings.push(
         `Tool availability check failed: ${error instanceof Error ? error.message : String(error)}`

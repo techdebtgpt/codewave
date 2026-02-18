@@ -1,8 +1,5 @@
 import { ToolAvailability } from './types';
 
-const AUTO_INSTALL_CACHE_KEY = 'auto-install-enabled';
-const NO_AUTO_INSTALL_CACHE_KEY = 'auto-install-disabled';
-
 type AvailabilityComputer = () => ToolAvailability | Promise<ToolAvailability>;
 
 export class ToolInstallerCache {
@@ -16,9 +13,10 @@ export class ToolInstallerCache {
 
   static async getOrCompute(
     autoInstall: boolean,
+    autoInstallSystemDeps: boolean,
     computeAvailability: AvailabilityComputer
   ): Promise<ToolAvailability> {
-    const cacheKey = ToolInstallerCache.getCacheKey(autoInstall);
+    const cacheKey = ToolInstallerCache.getCacheKey(autoInstall, autoInstallSystemDeps);
 
     const cachedAvailability = ToolInstallerCache.cachedAvailabilityByMode.get(cacheKey);
     if (cachedAvailability) {
@@ -43,7 +41,7 @@ export class ToolInstallerCache {
     return availabilityPromise;
   }
 
-  private static getCacheKey(autoInstall: boolean): string {
-    return autoInstall ? AUTO_INSTALL_CACHE_KEY : NO_AUTO_INSTALL_CACHE_KEY;
+  private static getCacheKey(autoInstall: boolean, autoInstallSystemDeps: boolean): string {
+    return `auto:${autoInstall ? 'on' : 'off'}|sysdeps:${autoInstallSystemDeps ? 'on' : 'off'}`;
   }
 }
