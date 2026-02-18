@@ -49,6 +49,7 @@ describe('validateConfig (staticAnalysis)', () => {
     if (config.staticAnalysis) {
       (config.staticAnalysis.semgrep as any).timeout = 0;
       (config.staticAnalysis.qlty as any).timeout = 10.5;
+      (config.staticAnalysis.qlty.smells as any).timeout = -1;
     }
 
     const error = expectValidationError(config);
@@ -59,6 +60,48 @@ describe('validateConfig (staticAnalysis)', () => {
         }),
         expect.objectContaining({
           path: 'staticAnalysis.qlty.timeout',
+        }),
+        expect.objectContaining({
+          path: 'staticAnalysis.qlty.smells.timeout',
+        }),
+      ])
+    );
+  });
+
+  it('rejects invalid qlty.smells boolean flags', () => {
+    const config = createConfig();
+    if (config.staticAnalysis) {
+      (config.staticAnalysis.qlty.smells as any).enabled = 'yes';
+      (config.staticAnalysis.qlty.smells as any).includeDuplication = 1;
+    }
+
+    const error = expectValidationError(config);
+    expect(error.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'staticAnalysis.qlty.smells.enabled',
+          code: 'invalid_type',
+        }),
+        expect.objectContaining({
+          path: 'staticAnalysis.qlty.smells.includeDuplication',
+          code: 'invalid_type',
+        }),
+      ])
+    );
+  });
+
+  it('rejects invalid autoInstallSystemDeps flag type', () => {
+    const config = createConfig();
+    if (config.staticAnalysis) {
+      (config.staticAnalysis as any).autoInstallSystemDeps = 'yes';
+    }
+
+    const error = expectValidationError(config);
+    expect(error.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'staticAnalysis.autoInstallSystemDeps',
+          code: 'invalid_type',
         }),
       ])
     );

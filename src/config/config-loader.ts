@@ -28,6 +28,7 @@ export function loadConfig(configPath?: string): AppConfig | null {
     const staticAnalysisDefaults: NonNullable<AppConfig['staticAnalysis']> = DEFAULT_CONFIG.staticAnalysis ?? {
       enabled: true,
       autoInstall: true,
+      autoInstallSystemDeps: false,
       excludedPaths: [
         '.git/**',
         'node_modules/**',
@@ -58,6 +59,11 @@ export function loadConfig(configPath?: string): AppConfig | null {
       qlty: {
         enabled: true,
         timeout: 60000,
+        smells: {
+          enabled: true,
+          timeout: 60000,
+          includeDuplication: true,
+        },
       },
       maxFindings: 500,
       minSeverity: 'warning',
@@ -84,6 +90,10 @@ export function loadConfig(configPath?: string): AppConfig | null {
             qlty: {
               ...staticAnalysisDefaults.qlty,
               ...(userConfig.staticAnalysis.qlty || {}),
+              smells: {
+                ...staticAnalysisDefaults.qlty.smells,
+                ...(userConfig.staticAnalysis.qlty?.smells || {}),
+              },
             },
           }
         : staticAnalysisDefaults,

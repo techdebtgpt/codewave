@@ -77,12 +77,10 @@ export class StaticAnalysisService {
     }
 
     const toolRunnerPlans = buildToolRunnerPlans(config, availability);
-    const semgrepPlan = toolRunnerPlans.find((plan) => plan.source === 'semgrep');
-    const qltyPlan = toolRunnerPlans.find((plan) => plan.source === 'qlty');
 
     effectiveAvailability = {
-      semgrep: semgrepPlan?.runnable ?? false,
-      qlty: qltyPlan?.runnable ?? false,
+      semgrep: toolRunnerPlans.some((plan) => plan.source === 'semgrep' && plan.runnable),
+      qlty: toolRunnerPlans.some((plan) => plan.source === 'qlty' && plan.runnable),
     };
 
     for (const plan of toolRunnerPlans) {
@@ -114,16 +112,9 @@ export class StaticAnalysisService {
       };
     }
 
-    const runners: IToolRunner[] = [];
-    const toolPlanBySource = new Map(toolRunnerPlans.map((plan) => [plan.source, plan]));
+    const runnablePlans = toolRunnerPlans.filter((plan) => plan.runnable && plan.createRunner);
 
-    for (const plan of toolRunnerPlans) {
-      if (plan.runnable && plan.createRunner) {
-        runners.push(plan.createRunner());
-      }
-    }
-
-    if (runners.length === 0) {
+    if (runnablePlans.length === 0) {
       warnings.push('No static analysis runners available to execute.');
       const totalMs = Date.now() - startTime;
       return {
@@ -141,30 +132,37 @@ export class StaticAnalysisService {
       };
     }
 
-    let semgrepMs: number | null = null;
-    let qltyMs: number | null = null;
+    let semgrepMs = 0;
+    let qltyMs = 0;
+    let sawSemgrep = false;
+    let sawQlty = false;
     const allFindings: StaticAnalysisFinding[] = [];
 
-    for (const runner of runners) {
+    for (const plan of runnablePlans) {
+      const runner: IToolRunner = plan.createRunner!();
       const toolStart = Date.now();
       try {
-        const timeout =
-          toolPlanBySource.get(runner.name)?.timeoutMs ??
-          (runner.name === 'semgrep' ? config.semgrep.timeout : config.qlty.timeout);
-        const result = await runner.scan(scope.scanFiles, repoPath, timeout);
+        const result = await runner.scan(scope.scanFiles, repoPath, plan.timeoutMs);
+        const elapsedMs = Date.now() - toolStart;
         allFindings.push(...result.findings);
 
-        if (runner.name === 'semgrep') {
-          semgrepMs = Date.now() - toolStart;
+        if (plan.source === 'semgrep') {
+          sawSemgrep = true;
+          semgrepMs += elapsedMs;
           rawOutputs.semgrep = result.rawOutput;
           warnings.push(...this.extractSemgrepEngineWarnings(result.rawOutput.stdout));
-        } else if (runner.name === 'qlty') {
-          qltyMs = Date.now() - toolStart;
+        } else if (plan.id === 'qlty-check') {
+          sawQlty = true;
+          qltyMs += elapsedMs;
           rawOutputs.qlty = result.rawOutput;
+        } else if (plan.id === 'qlty-smells') {
+          sawQlty = true;
+          qltyMs += elapsedMs;
+          rawOutputs.qltySmells = result.rawOutput;
         }
       } catch (error) {
         warnings.push(
-          `${runner.name} scan failed: ${error instanceof Error ? error.message : String(error)}`
+          `${plan.id} scan failed: ${error instanceof Error ? error.message : String(error)}`
         );
       }
     }
@@ -182,7 +180,9 @@ export class StaticAnalysisService {
     }
     postProcessMs = Date.now() - postProcessStart;
     const totalMs = Date.now() - startTime;
-    const runnerMs = (semgrepMs || 0) + (qltyMs || 0);
+    const semgrepTiming = sawSemgrep ? semgrepMs : null;
+    const qltyTiming = sawQlty ? qltyMs : null;
+    const runnerMs = (semgrepTiming || 0) + (qltyTiming || 0);
     const overheadMs = Math.max(
       0,
       totalMs - toolAvailabilityMs - scopeResolutionMs - postProcessMs - runnerMs
@@ -191,8 +191,8 @@ export class StaticAnalysisService {
     const summary: StaticAnalysisSummary = {
       available: effectiveAvailability,
       timing: {
-        semgrepMs,
-        qltyMs,
+        semgrepMs: semgrepTiming,
+        qltyMs: qltyTiming,
         toolAvailabilityMs,
         scopeResolutionMs,
         postProcessMs,
@@ -239,6 +239,15 @@ export class StaticAnalysisService {
       }
     );
 
+    const byRunnerSummary = Object.entries(summary.counts.byRunner)
+      .map(([runnerId, count]) => `${runnerId}=${count}`)
+      .join(', ');
+    if (byRunnerSummary) {
+      LoggerService.info(`Static analysis findings by runner: ${byRunnerSummary}`, {
+        category: STATIC_ANALYSIS_LOG_CATEGORY,
+      });
+    }
+
     for (const warning of summary.warnings) {
       LoggerService.warn(warning, { category: STATIC_ANALYSIS_LOG_CATEGORY });
     }
@@ -248,8 +257,12 @@ export class StaticAnalysisService {
     }
 
     for (const finding of summary.findings) {
+      const runnerLabel =
+        finding.runnerId === finding.source
+          ? finding.source
+          : `${finding.source}:${finding.runnerId}`;
       LoggerService.info(
-        `[${finding.severity}][${finding.category}][${finding.source}] ${finding.file}:${finding.line}:${finding.column} ${finding.ruleId} - ${finding.message}`,
+        `[${finding.severity}][${finding.category}][${runnerLabel}] ${finding.file}:${finding.line}:${finding.column} ${finding.ruleId} - ${finding.message}`,
         { category: STATIC_ANALYSIS_LOG_CATEGORY }
       );
     }
@@ -291,6 +304,11 @@ export class StaticAnalysisService {
         info: 0,
         byCategory: {},
         byFile: {},
+        byRunner: {
+          semgrep: 0,
+          'qlty-check': 0,
+          'qlty-smells': 0,
+        },
       },
       findings: [],
       truncated: false,
@@ -415,6 +433,7 @@ export class StaticAnalysisService {
     const unique = new Map<string, StaticAnalysisFinding>();
     for (const finding of findings) {
       const key = [
+        finding.runnerId,
         finding.source,
         finding.file,
         finding.line,
@@ -468,6 +487,11 @@ export class StaticAnalysisService {
       info: 0,
       byCategory: {} as Record<string, number>,
       byFile: {} as Record<string, number>,
+      byRunner: {
+        semgrep: 0,
+        'qlty-check': 0,
+        'qlty-smells': 0,
+      } as Record<'semgrep' | 'qlty-check' | 'qlty-smells', number>,
     };
 
     for (const finding of findings) {
@@ -481,6 +505,7 @@ export class StaticAnalysisService {
 
       counts.byCategory[finding.category] = (counts.byCategory[finding.category] || 0) + 1;
       counts.byFile[finding.file] = (counts.byFile[finding.file] || 0) + 1;
+      counts.byRunner[finding.runnerId] = (counts.byRunner[finding.runnerId] || 0) + 1;
     }
 
     return counts;

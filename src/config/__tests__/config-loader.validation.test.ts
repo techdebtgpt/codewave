@@ -28,6 +28,11 @@ describe('loadConfig validation behavior', () => {
           semgrep: {
             timeout: 30000,
           },
+          qlty: {
+            smells: {
+              includeDuplication: false,
+            },
+          },
         },
       })
     );
@@ -35,6 +40,25 @@ describe('loadConfig validation behavior', () => {
     const loaded = loadConfig(configPath);
     expect(loaded).not.toBeNull();
     expect(loaded?.staticAnalysis?.semgrep.timeout).toBe(30000);
+    expect(loaded?.staticAnalysis?.autoInstallSystemDeps).toBe(false);
+    expect(loaded?.staticAnalysis?.qlty.smells.enabled).toBe(true);
+    expect(loaded?.staticAnalysis?.qlty.smells.timeout).toBe(60000);
+    expect(loaded?.staticAnalysis?.qlty.smells.includeDuplication).toBe(false);
+  });
+
+  it('supports overriding autoInstallSystemDeps', () => {
+    const configPath = path.join(tempRoot, '.codewave.config.json');
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        staticAnalysis: {
+          autoInstallSystemDeps: true,
+        },
+      })
+    );
+
+    const loaded = loadConfig(configPath);
+    expect(loaded?.staticAnalysis?.autoInstallSystemDeps).toBe(true);
   });
 
   it('throws ConfigValidationError for semantic invalid staticAnalysis config', () => {

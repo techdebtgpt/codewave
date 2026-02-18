@@ -68,6 +68,7 @@ describe('SemgrepRunner', () => {
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0]).toEqual({
       source: 'semgrep',
+      runnerId: 'semgrep',
       file: 'src/routes/user.ts',
       line: 45,
       column: 10,

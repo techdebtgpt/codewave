@@ -2,6 +2,7 @@
 
 export type FindingSeverity = 'error' | 'warning' | 'info';
 export type FindingSource = 'semgrep' | 'qlty';
+export type FindingRunnerId = 'semgrep' | 'qlty-check' | 'qlty-smells';
 export type FindingCategory =
   | 'security'
   | 'quality'
@@ -22,6 +23,7 @@ export const SEVERITY_RANK: Record<FindingSeverity, number> = {
 
 export interface StaticAnalysisFinding {
   source: FindingSource;
+  runnerId: FindingRunnerId;
   file: string;
   line: number;
   column: number;
@@ -88,6 +90,7 @@ export interface StaticAnalysisSummary {
     info: number;
     byCategory: Record<string, number>;
     byFile: Record<string, number>;
+    byRunner: Record<FindingRunnerId, number>;
   };
   findings: StaticAnalysisFinding[];
   truncated: boolean;
@@ -115,6 +118,12 @@ export interface RawToolOutput {
     exitCode: number | null;
     timedOut: boolean;
   };
+  qltySmells?: {
+    stdout: string;
+    stderr: string;
+    exitCode: number | null;
+    timedOut: boolean;
+  };
 }
 
 // --- Config ----------------------------------------------------------
@@ -123,6 +132,8 @@ export interface StaticAnalysisConfig {
   enabled: boolean;
   /** Allow auto-installing missing tools */
   autoInstall: boolean;
+  /** Allow auto-installing missing system dependencies (e.g., xz for qlty) */
+  autoInstallSystemDeps: boolean;
   /** Glob patterns to exclude from scanning */
   excludedPaths: string[];
   semgrep: {
@@ -136,6 +147,12 @@ export interface StaticAnalysisConfig {
     enabled: boolean;
     /** Milliseconds */
     timeout: number;
+    smells: {
+      enabled: boolean;
+      /** Milliseconds */
+      timeout: number;
+      includeDuplication: boolean;
+    };
   };
   /** Cap total findings (safety against token bloat) */
   maxFindings: number;

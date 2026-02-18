@@ -163,6 +163,7 @@ export class SemgrepRunner implements IToolRunner {
 
     return {
       source: 'semgrep',
+      runnerId: 'semgrep',
       file,
       line,
       column,

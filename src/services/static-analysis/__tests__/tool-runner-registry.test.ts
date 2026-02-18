@@ -6,6 +6,7 @@ function createConfig(overrides: Partial<StaticAnalysisConfig> = {}): StaticAnal
   return {
     enabled: true,
     autoInstall: false,
+    autoInstallSystemDeps: false,
     excludedPaths: [],
     semgrep: {
       enabled: true,
@@ -15,6 +16,11 @@ function createConfig(overrides: Partial<StaticAnalysisConfig> = {}): StaticAnal
     qlty: {
       enabled: false,
       timeout: 30_000,
+      smells: {
+        enabled: true,
+        timeout: 30_000,
+        includeDuplication: true,
+      },
     },
     maxFindings: 500,
     minSeverity: 'warning',
@@ -39,41 +45,28 @@ function createAvailability(overrides: Partial<ToolAvailability> = {}): ToolAvai
 }
 
 describe('buildToolRunnerPlans', () => {
-  it('marks semgrep runnable when enabled and available', () => {
+  it('keeps semgrep non-runnable even when enabled and available', () => {
     const plans = buildToolRunnerPlans(createConfig(), createAvailability());
     const semgrepPlan = plans[0];
 
+    expect(semgrepPlan.id).toBe('semgrep');
     expect(semgrepPlan.source).toBe('semgrep');
-    expect(semgrepPlan.runnable).toBe(true);
-    expect(semgrepPlan.warnings).toEqual([]);
-    expect(semgrepPlan.createRunner).not.toBeNull();
-    expect(semgrepPlan.createRunner?.().name).toBe('semgrep');
-  });
-
-  it('returns unchanged semgrep unavailable warning when semgrep is enabled but missing', () => {
-    const plans = buildToolRunnerPlans(
-      createConfig(),
-      createAvailability({
-        semgrep: {
-          available: false,
-          executable: null,
-          installedNow: false,
-        },
-      })
-    );
-    const semgrepPlan = plans[0];
-
     expect(semgrepPlan.runnable).toBe(false);
+    expect(semgrepPlan.warnings).toEqual([]);
     expect(semgrepPlan.createRunner).toBeNull();
-    expect(semgrepPlan.warnings).toEqual(['Semgrep is not available; semgrep scan skipped.']);
   });
 
-  it('marks qlty runnable when qlty is enabled and available', () => {
+  it('marks qlty check and qlty smells runnable when enabled and available', () => {
     const plans = buildToolRunnerPlans(
       createConfig({
         qlty: {
           enabled: true,
           timeout: 15_000,
+          smells: {
+            enabled: true,
+            timeout: 11_000,
+            includeDuplication: false,
+          },
         },
       }),
       createAvailability({
@@ -84,43 +77,66 @@ describe('buildToolRunnerPlans', () => {
         },
       })
     );
-    const qltyPlan = plans[1];
 
-    expect(qltyPlan.source).toBe('qlty');
-    expect(qltyPlan.runnable).toBe(true);
-    expect(qltyPlan.warnings).toEqual([]);
-    expect(qltyPlan.createRunner).not.toBeNull();
-    expect(qltyPlan.createRunner?.().name).toBe('qlty');
+    const qltyCheckPlan = plans[1];
+    const qltySmellsPlan = plans[2];
+
+    expect(qltyCheckPlan.id).toBe('qlty-check');
+    expect(qltyCheckPlan.source).toBe('qlty');
+    expect(qltyCheckPlan.runnable).toBe(true);
+    expect(qltyCheckPlan.warnings).toEqual([]);
+    expect(qltyCheckPlan.createRunner).not.toBeNull();
+    expect(qltyCheckPlan.createRunner?.().name).toBe('qlty');
+
+    expect(qltySmellsPlan.id).toBe('qlty-smells');
+    expect(qltySmellsPlan.source).toBe('qlty');
+    expect(qltySmellsPlan.runnable).toBe(true);
+    expect(qltySmellsPlan.warnings).toEqual([]);
+    expect(qltySmellsPlan.createRunner).not.toBeNull();
+    expect(qltySmellsPlan.createRunner?.().name).toBe('qlty');
   });
 
-  it('does not warn about qlty when qlty is enabled but unavailable', () => {
+  it('does not run qlty smells when smells are disabled', () => {
     const plans = buildToolRunnerPlans(
       createConfig({
         qlty: {
           enabled: true,
-          timeout: 15_000,
+          timeout: 30_000,
+          smells: {
+            enabled: false,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
         },
       }),
       createAvailability({
         qlty: {
-          available: false,
-          executable: null,
+          available: true,
+          executable: '/usr/bin/qlty',
           installedNow: false,
         },
       })
     );
-    const qltyPlan = plans[1];
 
-    expect(qltyPlan.runnable).toBe(false);
-    expect(qltyPlan.warnings).toEqual([]);
+    const qltyCheckPlan = plans[1];
+    const qltySmellsPlan = plans[2];
+
+    expect(qltyCheckPlan.runnable).toBe(true);
+    expect(qltySmellsPlan.runnable).toBe(false);
+    expect(qltySmellsPlan.createRunner).toBeNull();
   });
 
-  it('surfaces qlty availability error when qlty is enabled but unavailable with explicit error', () => {
+  it('surfaces qlty availability error once when qlty is enabled but unavailable', () => {
     const plans = buildToolRunnerPlans(
       createConfig({
         qlty: {
           enabled: true,
           timeout: 15_000,
+          smells: {
+            enabled: true,
+            timeout: 15_000,
+            includeDuplication: true,
+          },
         },
       }),
       createAvailability({
@@ -132,15 +148,21 @@ describe('buildToolRunnerPlans', () => {
         },
       })
     );
-    const qltyPlan = plans[1];
 
-    expect(qltyPlan.runnable).toBe(false);
-    expect(qltyPlan.createRunner).toBeNull();
-    expect(qltyPlan.warnings).toEqual(['qlty failed to install']);
+    const qltyCheckPlan = plans[1];
+    const qltySmellsPlan = plans[2];
+
+    expect(qltyCheckPlan.runnable).toBe(false);
+    expect(qltyCheckPlan.createRunner).toBeNull();
+    expect(qltyCheckPlan.warnings).toEqual(['qlty failed to install']);
+
+    expect(qltySmellsPlan.runnable).toBe(false);
+    expect(qltySmellsPlan.createRunner).toBeNull();
+    expect(qltySmellsPlan.warnings).toEqual([]);
   });
 
-  it('keeps plan order semgrep then qlty', () => {
+  it('keeps plan order semgrep then qlty-check then qlty-smells', () => {
     const plans = buildToolRunnerPlans(createConfig(), createAvailability());
-    expect(plans.map((plan) => plan.source)).toEqual(['semgrep', 'qlty']);
+    expect(plans.map((plan) => plan.id)).toEqual(['semgrep', 'qlty-check', 'qlty-smells']);
   });
 });

@@ -323,7 +323,10 @@ export function buildInlineConfig(
       ? {
           ...DEFAULT_CONFIG.staticAnalysis,
           semgrep: { ...DEFAULT_CONFIG.staticAnalysis.semgrep },
-          qlty: { ...DEFAULT_CONFIG.staticAnalysis.qlty },
+          qlty: {
+            ...DEFAULT_CONFIG.staticAnalysis.qlty,
+            smells: { ...DEFAULT_CONFIG.staticAnalysis.qlty.smells },
+          },
           excludedPaths: [...DEFAULT_CONFIG.staticAnalysis.excludedPaths],
         }
       : undefined,

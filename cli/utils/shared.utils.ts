@@ -221,6 +221,7 @@ async function writeStaticAnalysisArtifacts(
   findings: string;
   rawSemgrep?: string;
   rawQlty?: string;
+  rawQltySmells?: string;
 }> {
   const staticDir = path.join(outputDir, 'static-analysis');
   await fs.mkdir(staticDir, { recursive: true });
@@ -237,6 +238,7 @@ async function writeStaticAnalysisArtifacts(
     findings: string;
     rawSemgrep?: string;
     rawQlty?: string;
+    rawQltySmells?: string;
   } = {
     summary: 'static-analysis/summary.json',
     findings: 'static-analysis/findings.json',
@@ -253,6 +255,14 @@ async function writeStaticAnalysisArtifacts(
   if (rawOutputs.qlty) {
     await fs.writeFile(path.join(staticDir, 'raw-qlty.json'), JSON.stringify(rawOutputs.qlty, null, 2));
     references.rawQlty = 'static-analysis/raw-qlty.json';
+  }
+
+  if (rawOutputs.qltySmells) {
+    await fs.writeFile(
+      path.join(staticDir, 'raw-qlty-smells.json'),
+      JSON.stringify(rawOutputs.qltySmells, null, 2)
+    );
+    references.rawQltySmells = 'static-analysis/raw-qlty-smells.json';
   }
 
   return references;

@@ -1,5 +1,5 @@
-import { SemgrepRunner } from './semgrep-runner';
 import { QltyRunner } from './qlty-runner';
+import { QltySmellsRunner } from './qlty-smells-runner';
 import {
   FindingSource,
   IToolRunner,
@@ -7,7 +7,10 @@ import {
   ToolAvailability,
 } from './types';
 
+export type ToolRunnerPlanId = 'semgrep' | 'qlty-check' | 'qlty-smells';
+
 export interface ToolRunnerPlan {
+  id: ToolRunnerPlanId;
   source: FindingSource;
   runnable: boolean;
   timeoutMs: number;
@@ -20,36 +23,27 @@ export function buildToolRunnerPlans(
   availability: ToolAvailability
 ): ToolRunnerPlan[] {
   const semgrepPlan = buildSemgrepPlan(config, availability);
-  const qltyPlan = buildQltyPlan(config, availability);
-  return [semgrepPlan, qltyPlan];
+  const qltyCheckPlan = buildQltyCheckPlan(config, availability);
+  const qltySmellsPlan = buildQltySmellsPlan(config, availability);
+  return [semgrepPlan, qltyCheckPlan, qltySmellsPlan];
 }
 
 function buildSemgrepPlan(
   config: StaticAnalysisConfig,
-  availability: ToolAvailability
+  _availability: ToolAvailability
 ): ToolRunnerPlan {
-  const runnable = Boolean(
-    config.semgrep.enabled && availability.semgrep.available && availability.semgrep.executable
-  );
-  const warnings: string[] = [];
-
-  if (config.semgrep.enabled && !availability.semgrep.available) {
-    warnings.push(availability.semgrep.error || 'Semgrep is not available; semgrep scan skipped.');
-  }
-
+  // Temporary rollout mode: keep semgrep out of evaluation while qlty is stabilized.
   return {
+    id: 'semgrep',
     source: 'semgrep',
-    runnable,
+    runnable: false,
     timeoutMs: config.semgrep.timeout,
-    warnings,
-    createRunner:
-      runnable && availability.semgrep.executable
-        ? () => new SemgrepRunner(availability.semgrep.executable!, config.semgrep.rules)
-        : null,
+    warnings: [],
+    createRunner: null,
   };
 }
 
-function buildQltyPlan(
+function buildQltyCheckPlan(
   config: StaticAnalysisConfig,
   availability: ToolAvailability
 ): ToolRunnerPlan {
@@ -63,6 +57,7 @@ function buildQltyPlan(
   }
 
   return {
+    id: 'qlty-check',
     source: 'qlty',
     runnable,
     timeoutMs: config.qlty.timeout,
@@ -70,6 +65,33 @@ function buildQltyPlan(
     createRunner:
       runnable && availability.qlty.executable
         ? () => new QltyRunner(availability.qlty.executable!)
+        : null,
+  };
+}
+
+function buildQltySmellsPlan(
+  config: StaticAnalysisConfig,
+  availability: ToolAvailability
+): ToolRunnerPlan {
+  const runnable = Boolean(
+    config.qlty.enabled &&
+      config.qlty.smells.enabled &&
+      availability.qlty.available &&
+      availability.qlty.executable
+  );
+
+  return {
+    id: 'qlty-smells',
+    source: 'qlty',
+    runnable,
+    timeoutMs: config.qlty.smells.timeout,
+    warnings: [],
+    createRunner:
+      runnable && availability.qlty.executable
+        ? () =>
+            new QltySmellsRunner(availability.qlty.executable!, {
+              includeDuplication: config.qlty.smells.includeDuplication,
+            })
         : null,
   };
 }

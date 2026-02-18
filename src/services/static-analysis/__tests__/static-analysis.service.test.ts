@@ -19,6 +19,7 @@ function createConfig(overrides: Partial<StaticAnalysisConfig> = {}): StaticAnal
   return {
     enabled: true,
     autoInstall: false,
+    autoInstallSystemDeps: false,
     excludedPaths: [],
     semgrep: {
       enabled: true,
@@ -28,6 +29,11 @@ function createConfig(overrides: Partial<StaticAnalysisConfig> = {}): StaticAnal
     qlty: {
       enabled: false,
       timeout: 30_000,
+      smells: {
+        enabled: true,
+        timeout: 30_000,
+        includeDuplication: true,
+      },
     },
     maxFindings: 500,
     minSeverity: 'warning',
@@ -72,140 +78,32 @@ describe('StaticAnalysisService', () => {
     }
   });
 
-  it('runs semgrep on resolved commit files and returns findings/raw output', async () => {
-    mockedSpawnAsync.mockResolvedValue({
-      stdout: JSON.stringify({
-        results: [
-          {
-            check_id: 'security.xss.rule',
-            path: 'src/app.ts',
-            start: { line: 2, col: 4 },
-            extra: {
-              message: 'Potential XSS',
-              severity: 'ERROR',
-              metadata: { category: 'security' },
-            },
-          },
-        ],
-      }),
-      stderr: '',
-      exitCode: 1,
-      timedOut: false,
-    });
-
+  it('does not run semgrep during evaluation when qlty is disabled', async () => {
     const result = await StaticAnalysisService.analyze(
       ['src/app.ts'],
       repoRoot,
       createConfig()
     );
 
-    expect(mockedSpawnAsync).toHaveBeenCalledWith(
-      '/usr/bin/semgrep',
-      ['scan', '--json', '--quiet', '--oss-only', '--config', 'auto', 'src/app.ts'],
-      { cwd: repoRoot, timeout: 30_000 }
-    );
-    expect(result.summary.counts.total).toBe(1);
-    expect(result.summary.findings[0]).toMatchObject({
-      source: 'semgrep',
-      file: 'src/app.ts',
-      severity: 'error',
-      ruleId: 'security.xss.rule',
-    });
-    expect(result.rawOutputs.semgrep?.exitCode).toBe(1);
-    expect(result.summary.available.semgrep).toBe(true);
+    expect(mockedSpawnAsync).not.toHaveBeenCalled();
+    expect(result.summary.counts.total).toBe(0);
+    expect(result.summary.available.semgrep).toBe(false);
     expect(result.summary.available.qlty).toBe(false);
+    expect(result.summary.warnings).toContain('No static analysis runners available to execute.');
     expect(result.summary.timing.toolAvailabilityMs).toBeTypeOf('number');
     expect(result.summary.timing.scopeResolutionMs).toBeTypeOf('number');
     expect(result.summary.timing.postProcessMs).toBeTypeOf('number');
     expect(result.summary.timing.overheadMs).toBeTypeOf('number');
   });
 
-  it('surfaces Semgrep engine warnings from top-level errors', async () => {
-    mockedSpawnAsync.mockResolvedValue({
-      stdout: JSON.stringify({
-        results: [],
-        errors: [
-          {
-            rule_id: 'javascript.some.rule',
-            path: 'src/app.ts',
-            message: 'Internal matching error: engine limitation',
-          },
-        ],
-      }),
-      stderr: '',
-      exitCode: 0,
-      timedOut: false,
-    });
-
-    const result = await StaticAnalysisService.analyze(
-      ['src/app.ts'],
-      repoRoot,
-      createConfig()
-    );
-
-    expect(result.summary.warnings.some((warning) => warning.includes('Semgrep engine warning'))).toBe(
-      true
-    );
-    expect(
-      result.summary.warnings.some((warning) => warning.includes('javascript.some.rule'))
-    ).toBe(true);
-  });
-
-  it('suppresses Pro-engine-only Semgrep warnings while keeping actionable warnings', async () => {
-    mockedSpawnAsync.mockResolvedValue({
-      stdout: JSON.stringify({
-        results: [],
-        errors: [
-          {
-            rule_id: 'javascript.pro.only',
-            path: 'src/app.ts',
-            message: 'metavariable-name:module(s) operator is only supported in the Pro engine',
-          },
-          {
-            rule_id: 'javascript.actionable',
-            path: 'src/app.ts',
-            message: 'Internal matching error: parser timeout',
-          },
-        ],
-      }),
-      stderr: '',
-      exitCode: 0,
-      timedOut: false,
-    });
-
-    const result = await StaticAnalysisService.analyze(
-      ['src/app.ts'],
-      repoRoot,
-      createConfig()
-    );
-
-    expect(
-      result.summary.warnings.some((warning) => warning.includes('javascript.pro.only'))
-    ).toBe(false);
-    expect(
-      result.summary.warnings.some((warning) => warning.includes('javascript.actionable'))
-    ).toBe(true);
-  });
-
   it('always excludes test files regardless of configured excludedPaths', async () => {
-    mockedSpawnAsync.mockResolvedValue({
-      stdout: JSON.stringify({ results: [] }),
-      stderr: '',
-      exitCode: 0,
-      timedOut: false,
-    });
-
     const result = await StaticAnalysisService.analyze(
       ['src/app.ts', 'src/app.test.ts'],
       repoRoot,
       createConfig({ excludedPaths: [] })
     );
 
-    expect(mockedSpawnAsync).toHaveBeenCalledWith(
-      '/usr/bin/semgrep',
-      ['scan', '--json', '--quiet', '--oss-only', '--config', 'auto', 'src/app.ts'],
-      { cwd: repoRoot, timeout: 30_000 }
-    );
+    expect(mockedSpawnAsync).not.toHaveBeenCalled();
     expect(result.summary.skippedFiles.excluded).toContain('src/app.test.ts');
   });
 
@@ -225,31 +123,68 @@ describe('StaticAnalysisService', () => {
   });
 
   it('applies min severity filter and max findings cap', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: true,
+        executable: '/usr/bin/semgrep',
+        installedNow: false,
+      },
+      qlty: {
+        available: true,
+        executable: '/usr/bin/qlty',
+        installedNow: false,
+      },
+    });
     mockedSpawnAsync.mockResolvedValue({
       stdout: JSON.stringify({
-        results: [
+        runs: [
           {
-            check_id: 'rule.info',
-            path: 'src/app.ts',
-            start: { line: 1, col: 1 },
-            extra: { message: 'info', severity: 'INFO', metadata: {} },
-          },
-          {
-            check_id: 'rule.error.one',
-            path: 'src/app.ts',
-            start: { line: 2, col: 1 },
-            extra: { message: 'err1', severity: 'ERROR', metadata: {} },
-          },
-          {
-            check_id: 'rule.error.two',
-            path: 'src/app.ts',
-            start: { line: 3, col: 1 },
-            extra: { message: 'err2', severity: 'ERROR', metadata: {} },
+            results: [
+              {
+                ruleId: 'qlty/info',
+                level: 'note',
+                message: { text: 'info' },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: 'src/app.ts' },
+                      region: { startLine: 1, startColumn: 1 },
+                    },
+                  },
+                ],
+              },
+              {
+                ruleId: 'qlty/error/one',
+                level: 'error',
+                message: { text: 'err1' },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: 'src/app.ts' },
+                      region: { startLine: 2, startColumn: 1 },
+                    },
+                  },
+                ],
+              },
+              {
+                ruleId: 'qlty/error/two',
+                level: 'error',
+                message: { text: 'err2' },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: 'src/app.ts' },
+                      region: { startLine: 3, startColumn: 1 },
+                    },
+                  },
+                ],
+              },
+            ],
           },
         ],
       }),
       stderr: '',
-      exitCode: 1,
+      exitCode: 0,
       timedOut: false,
     });
 
@@ -257,6 +192,20 @@ describe('StaticAnalysisService', () => {
       ['src/app.ts'],
       repoRoot,
       createConfig({
+        semgrep: {
+          enabled: false,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+        qlty: {
+          enabled: true,
+          timeout: 30_000,
+          smells: {
+            enabled: false,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
+        },
         minSeverity: 'warning',
         maxFindings: 1,
       })
@@ -268,7 +217,7 @@ describe('StaticAnalysisService', () => {
     expect(result.summary.truncated).toBe(true);
   });
 
-  it('runs qlty when enabled and available (with semgrep disabled in this test)', async () => {
+  it('runs qlty check when enabled and available with smells disabled', async () => {
     vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
       semgrep: {
         available: true,
@@ -320,10 +269,16 @@ describe('StaticAnalysisService', () => {
         qlty: {
           enabled: true,
           timeout: 30_000,
+          smells: {
+            enabled: false,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
         },
       })
     );
 
+    expect(mockedSpawnAsync).toHaveBeenCalledTimes(1);
     expect(mockedSpawnAsync).toHaveBeenCalledWith(
       '/usr/bin/qlty',
       ['check', '--sarif', '--no-progress', 'src/app.ts'],
@@ -334,10 +289,131 @@ describe('StaticAnalysisService', () => {
     expect(result.summary.timing.qltyMs).toBeTypeOf('number');
     expect(result.summary.findings[0]).toMatchObject({
       source: 'qlty',
+      runnerId: 'qlty-check',
       category: 'complexity',
       severity: 'warning',
     });
     expect(result.rawOutputs.qlty?.exitCode).toBe(0);
+    expect(result.rawOutputs.qltySmells).toBeUndefined();
+    expect(result.summary.counts.byRunner['qlty-check']).toBe(1);
+    expect(result.summary.counts.byRunner['qlty-smells']).toBe(0);
+  });
+
+  it('runs qlty check and qlty smells when both are enabled and available', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: true,
+        executable: '/usr/bin/semgrep',
+        installedNow: false,
+      },
+      qlty: {
+        available: true,
+        executable: '/usr/bin/qlty',
+        installedNow: false,
+      },
+    });
+
+    mockedSpawnAsync
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'prettier:fmt',
+                  level: 'note',
+                  message: { text: 'Incorrect formatting' },
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 1, startColumn: 1 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 1,
+        timedOut: false,
+      })
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          runs: [
+            {
+              results: [
+                {
+                  ruleId: 'qlty:function-complexity',
+                  level: 'warning',
+                  message: { text: 'Function with high complexity (count = 24): analyze' },
+                  taxa: [{ id: 'structure', name: 'structure' }],
+                  locations: [
+                    {
+                      physicalLocation: {
+                        artifactLocation: { uri: 'src/app.ts' },
+                        region: { startLine: 20, startColumn: 1 },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        stderr: '',
+        exitCode: 1,
+        timedOut: false,
+      });
+
+    const result = await StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig({
+        semgrep: {
+          enabled: false,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+        qlty: {
+          enabled: true,
+          timeout: 30_000,
+          smells: {
+            enabled: true,
+            timeout: 12_000,
+            includeDuplication: false,
+          },
+        },
+        minSeverity: 'info',
+      })
+    );
+
+    expect(mockedSpawnAsync).toHaveBeenCalledTimes(2);
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      1,
+      '/usr/bin/qlty',
+      ['check', '--sarif', '--no-progress', 'src/app.ts'],
+      { cwd: repoRoot, timeout: 30_000 }
+    );
+    expect(mockedSpawnAsync).toHaveBeenNthCalledWith(
+      2,
+      '/usr/bin/qlty',
+      ['smells', '--sarif', '--quiet', '--no-snippets', '--no-duplication', 'src/app.ts'],
+      { cwd: repoRoot, timeout: 12_000 }
+    );
+
+    expect(result.summary.available.semgrep).toBe(false);
+    expect(result.summary.available.qlty).toBe(true);
+    expect(result.summary.timing.qltyMs).toBeTypeOf('number');
+    expect(result.summary.findings.some((finding) => finding.category === 'complexity')).toBe(true);
+    expect(result.summary.findings.some((finding) => finding.runnerId === 'qlty-check')).toBe(true);
+    expect(result.summary.findings.some((finding) => finding.runnerId === 'qlty-smells')).toBe(true);
+    expect(result.summary.counts.byRunner['qlty-check']).toBeGreaterThan(0);
+    expect(result.summary.counts.byRunner['qlty-smells']).toBeGreaterThan(0);
+    expect(result.rawOutputs.qlty?.exitCode).toBe(1);
+    expect(result.rawOutputs.qltySmells?.exitCode).toBe(1);
   });
 
   it('does not run qlty when qlty is enabled but unavailable', async () => {
@@ -353,12 +429,6 @@ describe('StaticAnalysisService', () => {
         installedNow: false,
       },
     });
-    mockedSpawnAsync.mockResolvedValue({
-      stdout: JSON.stringify({ results: [] }),
-      stderr: '',
-      exitCode: 0,
-      timedOut: false,
-    });
 
     const result = await StaticAnalysisService.analyze(
       ['src/app.ts'],
@@ -372,6 +442,11 @@ describe('StaticAnalysisService', () => {
         qlty: {
           enabled: true,
           timeout: 30_000,
+          smells: {
+            enabled: true,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
         },
       })
     );
@@ -381,7 +456,7 @@ describe('StaticAnalysisService', () => {
     expect(result.summary.warnings).not.toContain('Qlty runner is not implemented yet; qlty scan skipped.');
   });
 
-  it('keeps semgrep unavailable warning text unchanged', async () => {
+  it('does not add semgrep unavailable warnings while semgrep execution is disabled', async () => {
     vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
       semgrep: {
         available: false,
@@ -403,7 +478,7 @@ describe('StaticAnalysisService', () => {
 
     expect(mockedSpawnAsync).not.toHaveBeenCalled();
     expect(result.summary.available.semgrep).toBe(false);
-    expect(result.summary.warnings).toContain('Semgrep is not available; semgrep scan skipped.');
+    expect(result.summary.warnings).not.toContain('Semgrep is not available; semgrep scan skipped.');
   });
 
   it('returns immediately when static analysis is disabled', async () => {

@@ -55,6 +55,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   staticAnalysis: {
     enabled: true,
     autoInstall: true,
+    autoInstallSystemDeps: false,
     excludedPaths: [
       '.git/**',
       'node_modules/**',
@@ -85,6 +86,11 @@ export const DEFAULT_CONFIG: AppConfig = {
     qlty: {
       enabled: true,
       timeout: 60000,
+      smells: {
+        enabled: true,
+        timeout: 60000,
+        includeDuplication: true,
+      },
     },
     maxFindings: 500,
     minSeverity: 'warning',

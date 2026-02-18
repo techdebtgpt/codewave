@@ -30,6 +30,11 @@ export function validateConfig(config: AppConfig): void {
 
   validateBoolean(issues, `${STATIC_ANALYSIS_ROOT_PATH}.enabled`, staticAnalysis.enabled);
   validateBoolean(issues, `${STATIC_ANALYSIS_ROOT_PATH}.autoInstall`, staticAnalysis.autoInstall);
+  validateBoolean(
+    issues,
+    `${STATIC_ANALYSIS_ROOT_PATH}.autoInstallSystemDeps`,
+    staticAnalysis.autoInstallSystemDeps
+  );
   validateNonEmptyStringArray(
     issues,
     `${STATIC_ANALYSIS_ROOT_PATH}.excludedPaths`,
@@ -78,6 +83,22 @@ export function validateConfig(config: AppConfig): void {
     `${STATIC_ANALYSIS_ROOT_PATH}.qlty.timeout`,
     staticAnalysis.qlty?.timeout,
     1
+  );
+  validateBoolean(
+    issues,
+    `${STATIC_ANALYSIS_ROOT_PATH}.qlty.smells.enabled`,
+    staticAnalysis.qlty?.smells?.enabled
+  );
+  validateIntegerMin(
+    issues,
+    `${STATIC_ANALYSIS_ROOT_PATH}.qlty.smells.timeout`,
+    staticAnalysis.qlty?.smells?.timeout,
+    1
+  );
+  validateBoolean(
+    issues,
+    `${STATIC_ANALYSIS_ROOT_PATH}.qlty.smells.includeDuplication`,
+    staticAnalysis.qlty?.smells?.includeDuplication
   );
 
   validateIntegerRange(
