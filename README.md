@@ -92,6 +92,7 @@ This launches an interactive wizard to configure:
 - **LLM Provider**: Choose Anthropic Claude, OpenAI, Google Gemini, Groq or Ollama/LM Studio(local free models)
 - **API Keys**: Set your LLM provider credentials
 - **Model Selection**: Pick your preferred model (defaults recommended)
+- **Static Analyzers**: Optionally install Semgrep + Qlty during setup
 - **Default Settings**: Configure batch size, output directory, and reporting preferences
 
 Configuration is stored securely and only needs to be done once.
@@ -447,7 +448,7 @@ CodeWave uses a 3-tier configuration system with priority order:
 
 ### Quick Setup
 
-On first run, use `codewave config --init` to set up your LLM provider:
+On first run, use `codewave config --init` to set up your LLM provider and optional static analyzer installation:
 
 ```bash
 codewave config --init

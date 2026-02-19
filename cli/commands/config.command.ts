@@ -2,6 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import inquirer from 'inquirer';
 import chalk from 'chalk';
+import { ToolInstaller } from '../../src/services/static-analysis/tool-installer';
+import { STATIC_ANALYSIS_DEFAULT_EXCLUDED_PATHS } from '../../src/config/default-config';
 
 const CONFIG_FILE = '.codewave.config.json';
 
@@ -47,7 +49,29 @@ const DEFAULT_CONFIG = {
     enabled: false,
     apiKey: '',
     project: 'codewave',
-    endpoint: 'https://api.smith.langchain.com',
+    endpoint: 'https://eu.api.smith.langchain.com',
+  },
+  staticAnalysis: {
+    enabled: true,
+    autoInstall: false,
+    autoInstallSystemDeps: false,
+    excludedPaths: [...STATIC_ANALYSIS_DEFAULT_EXCLUDED_PATHS],
+    semgrep: {
+      enabled: true,
+      rules: ['auto'],
+      timeout: 120000,
+    },
+    qlty: {
+      enabled: true,
+      timeout: 60000,
+      smells: {
+        enabled: true,
+        timeout: 60000,
+        includeDuplication: true,
+      },
+    },
+    maxFindings: 500,
+    minSeverity: 'warning',
   },
 };
 
@@ -61,6 +85,25 @@ function findConfigPath(): string | null {
     return rootConfig;
   }
   return null;
+}
+
+interface StaticAnalyzerToolStatus {
+  available: boolean;
+  executable: string | null;
+  installedNow: boolean;
+  error?: string;
+}
+
+function formatStaticAnalyzerStatus(toolName: string, status: StaticAnalyzerToolStatus): string {
+  if (status.available && status.executable) {
+    return `${toolName}: ${status.installedNow ? 'installed now' : 'detected'} (${status.executable})`;
+  }
+
+  if (status.error) {
+    return `${toolName}: unavailable (${status.error})`;
+  }
+
+  return `${toolName}: unavailable`;
 }
 
 /**
@@ -117,6 +160,27 @@ async function initializeConfig(): Promise<void> {
     }
     if (existingConfig.tracing) {
       config.tracing = { ...config.tracing, ...existingConfig.tracing };
+    }
+    if (existingConfig.staticAnalysis) {
+      config.staticAnalysis = {
+        ...config.staticAnalysis,
+        ...existingConfig.staticAnalysis,
+        excludedPaths: Array.isArray(existingConfig.staticAnalysis.excludedPaths)
+          ? [...existingConfig.staticAnalysis.excludedPaths]
+          : [...config.staticAnalysis.excludedPaths],
+        semgrep: {
+          ...config.staticAnalysis.semgrep,
+          ...(existingConfig.staticAnalysis.semgrep || {}),
+        },
+        qlty: {
+          ...config.staticAnalysis.qlty,
+          ...(existingConfig.staticAnalysis.qlty || {}),
+          smells: {
+            ...config.staticAnalysis.qlty.smells,
+            ...(existingConfig.staticAnalysis.qlty?.smells || {}),
+          },
+        },
+      };
     }
   }
 
@@ -406,6 +470,56 @@ async function initializeConfig(): Promise<void> {
     );
   }
 
+  // Static analysis setup (optional)
+  console.log(chalk.cyan('\n\n🛡️ Static Analysis Setup (OPTIONAL)\n'));
+  const defaultInstallStaticAnalyzers = config.staticAnalysis.enabled === true;
+  const { installStaticAnalyzers } = await inquirer.prompt([
+    {
+      type: 'confirm',
+      name: 'installStaticAnalyzers',
+      message: 'Install static analyzers (Semgrep + Qlty) for better commit evaluation?',
+      default: defaultInstallStaticAnalyzers,
+    },
+  ]);
+
+  let staticAnalysisSummary = 'Disabled';
+  if (installStaticAnalyzers) {
+    config.staticAnalysis.enabled = true;
+    config.staticAnalysis.autoInstall = false;
+
+    console.log(chalk.gray('\nChecking/installing Semgrep and Qlty...'));
+    try {
+      const availability = await ToolInstaller.ensureAvailable(
+        true,
+        config.staticAnalysis.autoInstallSystemDeps
+      );
+      console.log(chalk.gray(`  • ${formatStaticAnalyzerStatus('Semgrep', availability.semgrep)}`));
+      console.log(chalk.gray(`  • ${formatStaticAnalyzerStatus('Qlty', availability.qlty)}`));
+
+      staticAnalysisSummary = `Enabled (semgrep: ${
+        availability.semgrep.available ? 'ready' : 'missing'
+      }, qlty: ${availability.qlty.available ? 'ready' : 'missing'})`;
+    } catch (error) {
+      console.log(
+        chalk.yellow(
+          `⚠ Static analyzer setup encountered an error: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
+      );
+      staticAnalysisSummary = 'Enabled (installation check failed)';
+    }
+  } else {
+    config.staticAnalysis.enabled = false;
+    config.staticAnalysis.autoInstall = false;
+    staticAnalysisSummary = 'Disabled';
+    console.log(
+      chalk.gray(
+        "   Static analysis disabled. Re-run 'codewave config --init' and choose 'Yes' to enable it."
+      )
+    );
+  }
+
   // Save configuration
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
   console.log(chalk.green(`\n✅ Created ${path.relative(process.cwd(), configPath)}`));
@@ -463,6 +577,7 @@ async function initializeConfig(): Promise<void> {
   console.log(chalk.gray(`  • Config file: ${path.relative(process.cwd(), configPath)}`));
   console.log(chalk.gray(`  • LLM Provider: ${config.llm.provider} (${config.llm.model})`));
   console.log(chalk.gray(`  • Tracing: ${config.tracing.enabled ? 'Enabled' : 'Disabled'}`));
+  console.log(chalk.gray(`  • Static Analysis: ${staticAnalysisSummary}`));
   console.log(chalk.cyan('\n💡 Tips:'));
   console.log(chalk.gray('  • Change provider: codewave config --set llm.provider=openai'));
   console.log(chalk.gray('  • Change model: codewave config --set llm.model=gpt-4o'));

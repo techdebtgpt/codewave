@@ -40,6 +40,7 @@ describe('loadConfig validation behavior', () => {
     const loaded = loadConfig(configPath);
     expect(loaded).not.toBeNull();
     expect(loaded?.staticAnalysis?.semgrep.timeout).toBe(30000);
+    expect(loaded?.staticAnalysis?.autoInstall).toBe(false);
     expect(loaded?.staticAnalysis?.autoInstallSystemDeps).toBe(false);
     expect(loaded?.staticAnalysis?.qlty.smells.enabled).toBe(true);
     expect(loaded?.staticAnalysis?.qlty.smells.timeout).toBe(60000);

@@ -10,6 +10,10 @@ import {
 import { LoggerService } from '../common/logger';
 
 const STATIC_ANALYSIS_LOG_CATEGORY = 'static-analysis';
+const STATIC_ANALYSIS_MISSING_TOOLS_WARNING =
+  'Static analysis requested, but tools are not installed. Continuing without unavailable analyzers.';
+const STATIC_ANALYSIS_SETUP_HINT =
+  "Run 'codewave config --init' and choose 'Yes' for static analyzer installation to enable Semgrep/Qlty.";
 
 export class CommitEvaluationOrchestrator {
   constructor(
@@ -144,6 +148,30 @@ export class CommitEvaluationOrchestrator {
           }
         );
         StaticAnalysisService.logOutput(staticAnalysis.summary, outputMode);
+
+        const semgrepEnabled = staticAnalysis.summary.available.semgrep;
+        const qltyEnabled = staticAnalysis.summary.available.qlty;
+        if (semgrepEnabled || qltyEnabled) {
+          LoggerService.info(
+            `Static analysis active (semgrep: ${semgrepEnabled ? 'on' : 'off'}, qlty: ${
+              qltyEnabled ? 'on' : 'off'
+            }).`,
+            {
+              category: STATIC_ANALYSIS_LOG_CATEGORY,
+            }
+          );
+        } else {
+          if (!staticAnalysis.summary.warnings.includes(STATIC_ANALYSIS_MISSING_TOOLS_WARNING)) {
+            LoggerService.warn(STATIC_ANALYSIS_MISSING_TOOLS_WARNING, {
+              category: STATIC_ANALYSIS_LOG_CATEGORY,
+            });
+          }
+          if (!staticAnalysis.summary.warnings.includes(STATIC_ANALYSIS_SETUP_HINT)) {
+            LoggerService.info(STATIC_ANALYSIS_SETUP_HINT, {
+              category: STATIC_ANALYSIS_LOG_CATEGORY,
+            });
+          }
+        }
       } catch (error) {
         LoggerService.warn('Static analysis failed; continuing with agent evaluation.', {
           category: STATIC_ANALYSIS_LOG_CATEGORY,
@@ -152,6 +180,10 @@ export class CommitEvaluationOrchestrator {
           },
         });
       }
+    } else {
+      LoggerService.info('Running commit evaluation without static analysis (disabled in config).', {
+        category: STATIC_ANALYSIS_LOG_CATEGORY,
+      });
     }
 
     // Initialize graph state

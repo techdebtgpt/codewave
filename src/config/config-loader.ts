@@ -27,7 +27,7 @@ export function loadConfig(configPath?: string): AppConfig | null {
       DEFAULT_CONFIG.documentation ?? { enabled: true, patterns: [] };
     const staticAnalysisDefaults: NonNullable<AppConfig['staticAnalysis']> = DEFAULT_CONFIG.staticAnalysis ?? {
       enabled: true,
-      autoInstall: true,
+      autoInstall: false,
       autoInstallSystemDeps: false,
       excludedPaths: [...STATIC_ANALYSIS_DEFAULT_EXCLUDED_PATHS],
       semgrep: {

@@ -152,6 +152,50 @@ describe('StaticAnalysisService', () => {
     expect(result.summary.skippedFiles.excluded).toContain('src/app.test.ts');
   });
 
+  it('ignores config.autoInstall at runtime and emits a deprecation warning', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: true,
+        executable: '/usr/bin/semgrep',
+        installedNow: false,
+      },
+      qlty: {
+        available: false,
+        executable: null,
+        installedNow: false,
+      },
+    });
+
+    const result = await StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig({
+        autoInstall: true,
+        semgrep: {
+          enabled: false,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+        qlty: {
+          enabled: false,
+          timeout: 30_000,
+          smells: {
+            enabled: false,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
+        },
+      })
+    );
+
+    expect(ToolInstaller.ensureAvailable).toHaveBeenCalledWith(false, false);
+    expect(result.summary.warnings).toContainEqual(
+      expect.stringContaining(
+        'staticAnalysis.autoInstall=true is deprecated and ignored during evaluation.'
+      )
+    );
+  });
+
   it('returns empty findings when scope resolution yields no scan files', async () => {
     const result = await StaticAnalysisService.analyze(
       ['src/missing.ts'],
@@ -165,6 +209,52 @@ describe('StaticAnalysisService', () => {
       'No eligible commit files for static analysis after scope resolution.'
     );
     expect(result.summary.skippedFiles.missing).toContain('src/missing.ts');
+  });
+
+  it('emits missing tool warning and setup hint when static analysis is enabled but tools are unavailable', async () => {
+    vi.mocked(ToolInstaller.ensureAvailable).mockResolvedValue({
+      semgrep: {
+        available: false,
+        executable: null,
+        installedNow: false,
+        error: 'semgrep not available',
+      },
+      qlty: {
+        available: false,
+        executable: null,
+        installedNow: false,
+        error: 'qlty not available',
+      },
+    });
+
+    const result = await StaticAnalysisService.analyze(
+      ['src/app.ts'],
+      repoRoot,
+      createConfig({
+        semgrep: {
+          enabled: true,
+          rules: ['auto'],
+          timeout: 30_000,
+        },
+        qlty: {
+          enabled: true,
+          timeout: 30_000,
+          smells: {
+            enabled: false,
+            timeout: 30_000,
+            includeDuplication: true,
+          },
+        },
+      })
+    );
+
+    expect(mockedSpawnAsync).not.toHaveBeenCalled();
+    expect(result.summary.warnings).toContain(
+      'Static analysis requested, but tools are not installed. Continuing without unavailable analyzers.'
+    );
+    expect(result.summary.warnings).toContain(
+      "Run 'codewave config --init' and choose 'Yes' for static analyzer installation to enable Semgrep/Qlty."
+    );
   });
 
   it('applies min severity filter and max findings cap', async () => {

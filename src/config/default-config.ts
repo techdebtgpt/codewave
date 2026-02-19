@@ -135,7 +135,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   },
   staticAnalysis: {
     enabled: true,
-    autoInstall: true,
+    autoInstall: false,
     autoInstallSystemDeps: false,
     excludedPaths: [...STATIC_ANALYSIS_DEFAULT_EXCLUDED_PATHS],
     semgrep: {

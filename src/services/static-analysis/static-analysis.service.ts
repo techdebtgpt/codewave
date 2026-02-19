@@ -27,6 +27,10 @@ const ALWAYS_EXCLUDED_TEST_PATTERNS = [
   '**/*_test.*',
   '**/*_spec.*',
 ];
+const STATIC_ANALYSIS_SETUP_HINT =
+  "Run 'codewave config --init' and choose 'Yes' for static analyzer installation to enable Semgrep/Qlty.";
+const STATIC_ANALYSIS_TOOLS_MISSING_WARNING =
+  'Static analysis requested, but tools are not installed. Continuing without unavailable analyzers.';
 
 export type StaticAnalysisOutputMode = 'single' | 'batch' | 'mcp';
 
@@ -89,10 +93,13 @@ export class StaticAnalysisService {
 
     const availabilityStart = Date.now();
     try {
-      availability = await ToolInstaller.ensureAvailable(
-        config.autoInstall,
-        config.autoInstallSystemDeps
-      );
+      if (config.autoInstall) {
+        warnings.push(
+          `staticAnalysis.autoInstall=true is deprecated and ignored during evaluation. Runtime auto-install is disabled. ${STATIC_ANALYSIS_SETUP_HINT}`
+        );
+      }
+
+      availability = await ToolInstaller.ensureAvailable(false, config.autoInstallSystemDeps);
     } catch (error) {
       warnings.push(
         `Tool availability check failed: ${error instanceof Error ? error.message : String(error)}`
@@ -110,6 +117,13 @@ export class StaticAnalysisService {
 
     for (const plan of toolRunnerPlans) {
       warnings.push(...plan.warnings);
+    }
+
+    const requestedButUnavailable =
+      (config.semgrep.enabled && !availability.semgrep.available) ||
+      (config.qlty.enabled && !availability.qlty.available);
+    if (requestedButUnavailable) {
+      warnings.push(STATIC_ANALYSIS_TOOLS_MISSING_WARNING, STATIC_ANALYSIS_SETUP_HINT);
     }
 
     const scopeStart = Date.now();

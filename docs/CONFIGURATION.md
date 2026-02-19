@@ -387,6 +387,12 @@ codewave config set verbose true
 `staticAnalysis` configuration is validated at runtime when `.codewave.config.json` is loaded.
 If values are invalid, CodeWave fails fast and reports field-level errors.
 
+Static analyzer installation is setup-time only via `codewave config --init`.
+If evaluation logs `Static analysis requested, but tools are not installed. Continuing without unavailable analyzers.`,
+run `codewave config --init` and choose `Yes` for static analyzer installation.
+
+`staticAnalysis.autoInstall` is retained for backward compatibility, but evaluation no longer auto-installs tools.
+
 For deterministic `qlty check` results across machines, commit the project-level qlty config:
 
 - `.qlty/qlty.toml` must be tracked in git
@@ -395,7 +401,7 @@ For deterministic `qlty check` results across machines, commit the project-level
 **Constraints:**
 
 - `staticAnalysis.enabled`: boolean
-- `staticAnalysis.autoInstall`: boolean
+- `staticAnalysis.autoInstall`: boolean (deprecated compatibility field; ignored at evaluation runtime)
 - `staticAnalysis.autoInstallSystemDeps`: boolean
 - `staticAnalysis.excludedPaths`: array of non-empty strings
 - `staticAnalysis.semgrep.enabled`: boolean
