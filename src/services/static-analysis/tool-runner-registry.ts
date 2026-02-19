@@ -33,9 +33,8 @@ function buildSemgrepPlan(
   config: StaticAnalysisConfig,
   availability: ToolAvailability
 ): ToolRunnerPlan {
-  const runnable = Boolean(
-    config.semgrep.enabled && availability.semgrep.available && availability.semgrep.executable
-  );
+  const executable = availability.semgrep.executable;
+  const runnable = Boolean(config.semgrep.enabled && availability.semgrep.available && executable);
   const warnings: string[] = [];
 
   if (config.semgrep.enabled && !availability.semgrep.available && availability.semgrep.error) {
@@ -49,9 +48,7 @@ function buildSemgrepPlan(
     timeoutMs: config.semgrep.timeout,
     warnings,
     createRunner:
-      runnable && availability.semgrep.executable
-        ? () => new SemgrepRunner(availability.semgrep.executable!, config.semgrep.rules)
-        : null,
+      runnable && executable ? () => new SemgrepRunner(executable, config.semgrep.rules) : null,
   };
 }
 
@@ -59,9 +56,8 @@ function buildQltyCheckPlan(
   config: StaticAnalysisConfig,
   availability: ToolAvailability
 ): ToolRunnerPlan {
-  const runnable = Boolean(
-    config.qlty.enabled && availability.qlty.available && availability.qlty.executable
-  );
+  const executable = availability.qlty.executable;
+  const runnable = Boolean(config.qlty.enabled && availability.qlty.available && executable);
   const warnings: string[] = [];
 
   if (config.qlty.enabled && !availability.qlty.available && availability.qlty.error) {
@@ -74,10 +70,7 @@ function buildQltyCheckPlan(
     runnable,
     timeoutMs: config.qlty.timeout,
     warnings,
-    createRunner:
-      runnable && availability.qlty.executable
-        ? () => new QltyRunner(availability.qlty.executable!)
-        : null,
+    createRunner: runnable && executable ? () => new QltyRunner(executable) : null,
   };
 }
 
@@ -85,11 +78,9 @@ function buildQltySmellsPlan(
   config: StaticAnalysisConfig,
   availability: ToolAvailability
 ): ToolRunnerPlan {
+  const executable = availability.qlty.executable;
   const runnable = Boolean(
-    config.qlty.enabled &&
-      config.qlty.smells.enabled &&
-      availability.qlty.available &&
-      availability.qlty.executable
+    config.qlty.enabled && config.qlty.smells.enabled && availability.qlty.available && executable
   );
 
   return {
@@ -99,11 +90,8 @@ function buildQltySmellsPlan(
     timeoutMs: config.qlty.smells.timeout,
     warnings: [],
     createRunner:
-      runnable && availability.qlty.executable
-        ? () =>
-            new QltySmellsRunner(availability.qlty.executable!, {
-              includeDuplication: config.qlty.smells.includeDuplication,
-            })
+      runnable && executable
+        ? () => new QltySmellsRunner(executable, { includeDuplication: config.qlty.smells.includeDuplication })
         : null,
   };
 }

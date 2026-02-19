@@ -1,6 +1,5 @@
-import fs from 'fs';
-import path from 'path';
 import { LoggerService } from '../../common/logger';
+import { qltyInitCompleted, requiresQltyInit } from './qlty-init-helper';
 import { SpawnResult, spawnAsync } from './spawn-helper';
 import { parseQltyOutput } from './qlty-parser';
 import { FindingSource, IToolRunner, StaticAnalysisFinding } from './types';
@@ -55,7 +54,7 @@ export class QltyRunner implements IToolRunner {
       return { findings: [], rawOutput };
     }
 
-    if (this.requiresInit(rawOutput)) {
+    if (requiresQltyInit(rawOutput)) {
       LoggerService.info('Qlty project not initialized. Running `qlty init` and retrying once...', {
         category: STATIC_ANALYSIS_LOG_CATEGORY,
       });
@@ -71,7 +70,7 @@ export class QltyRunner implements IToolRunner {
         return { findings: [], rawOutput };
       }
 
-      if (this.initCompleted(repoPath, initOutput)) {
+      if (qltyInitCompleted(repoPath, initOutput)) {
         rawOutput = await spawnAsync(this.executablePath, checkArgs, {
           cwd: repoPath,
           timeout,
@@ -166,7 +165,7 @@ export class QltyRunner implements IToolRunner {
       return false;
     }
 
-    if (this.requiresInit(installOutput)) {
+    if (requiresQltyInit(installOutput)) {
       LoggerService.info(
         'Qlty install requires project initialization. Running `qlty init` and retrying install once...',
         { category: STATIC_ANALYSIS_LOG_CATEGORY }
@@ -183,7 +182,7 @@ export class QltyRunner implements IToolRunner {
         return false;
       }
 
-      if (!this.initCompleted(repoPath, initOutput)) {
+      if (!qltyInitCompleted(repoPath, initOutput)) {
         LoggerService.warn('Qlty init failed during check bootstrap; skipping retry.', {
           category: STATIC_ANALYSIS_LOG_CATEGORY,
           data: {
@@ -226,45 +225,4 @@ export class QltyRunner implements IToolRunner {
     return `${this.executablePath}::${repoPath}`;
   }
 
-  private requiresInit(rawOutput: SpawnResult): boolean {
-    const combined = `${rawOutput.stdout}\n${rawOutput.stderr}`.toLowerCase();
-    const hasInitHint =
-      combined.includes('not initialized') ||
-      combined.includes('initialize') ||
-      combined.includes('must run') ||
-      combined.includes('must be set up') ||
-      combined.includes('set up in this repository') ||
-      combined.includes('no qlty config file found') ||
-      combined.includes('try running');
-
-    return (
-      (combined.includes('qlty init') || combined.includes('try: qlty init')) && hasInitHint
-    );
-  }
-
-  private initCompleted(repoPath: string, initOutput: SpawnResult): boolean {
-    if (initOutput.exitCode === 0) {
-      return true;
-    }
-
-    const configCandidates = [
-      path.join(repoPath, '.qlty', 'qlty.toml'),
-      path.join(repoPath, 'qlty.toml'),
-    ];
-    const configExists = configCandidates.some((candidate) => fs.existsSync(candidate));
-    if (configExists) {
-      LoggerService.warn(
-        'Qlty init returned non-zero but config file exists; continuing as initialized.',
-        {
-          category: STATIC_ANALYSIS_LOG_CATEGORY,
-          data: {
-            exitCode: initOutput.exitCode,
-          },
-        }
-      );
-      return true;
-    }
-
-    return false;
-  }
 }
