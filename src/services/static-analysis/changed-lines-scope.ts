@@ -30,13 +30,22 @@ export function parseChangedLineRangesFromUnifiedDiff(diff: string): ChangedLine
       hasDiffMarkers = true;
       currentNewLine = null;
 
-      const match = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+      // Git C-quotes paths with special characters or spaces:
+      // diff --git "a/old name.ts" "b/new name.ts"
+      const quotedMatch = line.match(/^diff --git "a\/[^"]*" "b\/([^"]+)"$/);
+      if (quotedMatch) {
+        currentFile = unquoteGitPath(quotedMatch[1]);
+        continue;
+      }
+
+      // Standard: diff --git a/old.ts b/new.ts
+      const match = line.match(/^diff --git a\/.+? b\/(.+)$/);
       if (!match) {
         currentFile = null;
         continue;
       }
 
-      currentFile = normalizeDiffPath(match[2]);
+      currentFile = normalizeDiffPath(match[1]);
       continue;
     }
 
@@ -168,13 +177,72 @@ function normalizeDiffPath(filePath: string): string | null {
     return null;
   }
 
-  const cleaned = filePath.trim().replace(/\\/g, '/').replace(/^(\+\+\+|---)\s+/, '');
+  let cleaned = filePath.trim().replace(/^(\+\+\+|---)\s+/, '');
+  if (!cleaned || cleaned === '/dev/null') {
+    return null;
+  }
+
+  // Unquote BEFORE any backslash normalization — otherwise octal escape
+  // sequences like \303\251 get corrupted by the \ → / replacement below.
+  if (cleaned.startsWith('"') && cleaned.endsWith('"')) {
+    cleaned = unquoteGitPath(cleaned.slice(1, -1));
+  } else {
+    // Only normalize backslashes for plain (Windows-style) paths
+    cleaned = cleaned.replace(/\\/g, '/');
+  }
+
   if (!cleaned || cleaned === '/dev/null') {
     return null;
   }
 
   const withoutPrefix = cleaned.replace(/^(a|b)\//, '').replace(/^\.\//, '');
   return withoutPrefix || null;
+}
+
+/**
+ * Decode git C-style path escaping: consecutive octal byte sequences
+ * (\303\251) for non-ASCII characters and simple escapes (\\, \n, \t, \").
+ * Input is the raw content inside the surrounding quotes (quotes already stripped).
+ */
+function unquoteGitPath(escaped: string): string {
+  let result = '';
+  const pendingBytes: number[] = [];
+  let i = 0;
+
+  const flushBytes = () => {
+    if (pendingBytes.length > 0) {
+      result += Buffer.from(pendingBytes).toString('utf8');
+      pendingBytes.length = 0;
+    }
+  };
+
+  while (i < escaped.length) {
+    if (escaped[i] !== '\\' || i + 1 >= escaped.length) {
+      flushBytes();
+      result += escaped[i];
+      i++;
+      continue;
+    }
+
+    const next = escaped[i + 1];
+    if (
+      /^[0-7]$/.test(next) &&
+      i + 3 < escaped.length &&
+      /^[0-7]{2}$/.test(escaped.slice(i + 2, i + 4))
+    ) {
+      pendingBytes.push(parseInt(escaped.slice(i + 1, i + 4), 8));
+      i += 4;
+      continue;
+    }
+
+    flushBytes();
+    const escMap: Record<string, string> = { '\\': '\\', n: '\n', t: '\t', r: '\r', '"': '"' };
+    result += escMap[next] ?? next;
+    i += 2;
+  }
+
+  flushBytes();
+  return result;
 }
 
 function compressLineNumbers(lineNumbers: number[]): ChangedLineRange[] {
