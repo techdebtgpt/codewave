@@ -89,7 +89,9 @@ export function extractFilesFromDiff(diff: string): string[] {
 
     // Git C-quotes paths with special characters or spaces:
     // diff --git "a/old name.ts" "b/new name.ts"
-    const quotedMatch = line.match(/^diff --git "a\/[^"]*" "b\/([^"]+)"$/);
+    const quotedMatch = line.match(
+      /^diff --git "a\/(?:[^"\\]|\\.)*" "b\/((?:[^"\\]|\\.)+)"$/
+    );
     if (quotedMatch) {
       files.push(unquoteGitPath(quotedMatch[1]));
       continue;

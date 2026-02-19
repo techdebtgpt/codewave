@@ -102,4 +102,24 @@ index 1111111..2222222 100644
       findingMatchesChangedLines('/repo/src/newé.ts', 2, parsed.rangesByFile, '/repo')
     ).toBe(true);
   });
+
+  it('parses quoted git paths with escaped quotes', () => {
+    const diff = String.raw`diff --git "a/src/old\"name.ts" "b/src/new\"name.ts"
+index 1111111..2222222 100644
+--- "a/src/old\"name.ts"
++++ "b/src/new\"name.ts"
+@@ -1 +1 @@
+-const value = "old";
++const value = "new";
+`;
+    const parsed = parseChangedLineRangesFromUnifiedDiff(diff);
+
+    expect(parsed.parseable).toBe(true);
+    expect(rangesToObject(parsed)).toEqual({
+      'src/new"name.ts': [{ start: 1, end: 1 }],
+    });
+    expect(
+      findingMatchesChangedLines('/repo/src/new"name.ts', 1, parsed.rangesByFile, '/repo')
+    ).toBe(true);
+  });
 });

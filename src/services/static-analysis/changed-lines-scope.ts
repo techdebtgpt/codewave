@@ -32,7 +32,9 @@ export function parseChangedLineRangesFromUnifiedDiff(diff: string): ChangedLine
 
       // Git C-quotes paths with special characters or spaces:
       // diff --git "a/old name.ts" "b/new name.ts"
-      const quotedMatch = line.match(/^diff --git "a\/[^"]*" "b\/([^"]+)"$/);
+      const quotedMatch = line.match(
+        /^diff --git "a\/(?:[^"\\]|\\.)*" "b\/((?:[^"\\]|\\.)+)"$/
+      );
       if (quotedMatch) {
         currentFile = unquoteGitPath(quotedMatch[1]);
         continue;
