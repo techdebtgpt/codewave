@@ -111,7 +111,7 @@ describe('ToolInstaller', () => {
     const second = await ToolInstaller.ensureAvailable(false);
 
     expect(findSpy).toHaveBeenCalledTimes(2);
-    expect(second).toBe(first);
+    expect(second).toStrictEqual(first);
   });
 
   it('does not reuse no-auto-install cache when autoInstall mode changes', async () => {

@@ -1,14 +1,16 @@
-import { ToolAvailability } from './types';
+import { ToolAvailability, ToolStatus } from './types';
 
 type AvailabilityComputer = () => ToolAvailability | Promise<ToolAvailability>;
 
 export class ToolInstallerCache {
-  private static cachedAvailabilityByMode: Map<string, ToolAvailability> = new Map();
-  private static inFlightAvailabilityByMode: Map<string, Promise<ToolAvailability>> = new Map();
+  private static cachedSemgrepByMode: Map<string, ToolStatus> = new Map();
+  private static cachedQltyByMode: Map<string, ToolStatus> = new Map();
+  private static inFlightByMode: Map<string, Promise<ToolAvailability>> = new Map();
 
   static reset(): void {
-    ToolInstallerCache.cachedAvailabilityByMode.clear();
-    ToolInstallerCache.inFlightAvailabilityByMode.clear();
+    ToolInstallerCache.cachedSemgrepByMode.clear();
+    ToolInstallerCache.cachedQltyByMode.clear();
+    ToolInstallerCache.inFlightByMode.clear();
   }
 
   static async getOrCompute(
@@ -18,26 +20,37 @@ export class ToolInstallerCache {
   ): Promise<ToolAvailability> {
     const cacheKey = ToolInstallerCache.getCacheKey(autoInstall, autoInstallSystemDeps);
 
-    const cachedAvailability = ToolInstallerCache.cachedAvailabilityByMode.get(cacheKey);
-    if (cachedAvailability) {
-      return cachedAvailability;
+    // Both tools cached — return immediately without any computation
+    const cachedSemgrep = ToolInstallerCache.cachedSemgrepByMode.get(cacheKey);
+    const cachedQlty = ToolInstallerCache.cachedQltyByMode.get(cacheKey);
+    if (cachedSemgrep && cachedQlty) {
+      return { semgrep: cachedSemgrep, qlty: cachedQlty };
     }
 
-    const inFlightAvailability = ToolInstallerCache.inFlightAvailabilityByMode.get(cacheKey);
-    if (inFlightAvailability) {
-      return inFlightAvailability;
+    // Deduplicate concurrent calls for the same mode
+    const inFlight = ToolInstallerCache.inFlightByMode.get(cacheKey);
+    if (inFlight) {
+      return inFlight;
     }
 
     const availabilityPromise = Promise.resolve(computeAvailability())
       .then((availability) => {
-        ToolInstallerCache.cachedAvailabilityByMode.set(cacheKey, availability);
+        // Cache each tool independently — only cache successful results so that
+        // transient failures (network down, install timeout) are retried on the
+        // next call rather than being locked out for the process lifetime.
+        if (availability.semgrep.available) {
+          ToolInstallerCache.cachedSemgrepByMode.set(cacheKey, availability.semgrep);
+        }
+        if (availability.qlty.available) {
+          ToolInstallerCache.cachedQltyByMode.set(cacheKey, availability.qlty);
+        }
         return availability;
       })
       .finally(() => {
-        ToolInstallerCache.inFlightAvailabilityByMode.delete(cacheKey);
+        ToolInstallerCache.inFlightByMode.delete(cacheKey);
       });
 
-    ToolInstallerCache.inFlightAvailabilityByMode.set(cacheKey, availabilityPromise);
+    ToolInstallerCache.inFlightByMode.set(cacheKey, availabilityPromise);
     return availabilityPromise;
   }
 
