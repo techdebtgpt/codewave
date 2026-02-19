@@ -141,7 +141,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     semgrep: {
       enabled: true,
       rules: ['auto'],
-      timeout: 60000,
+      timeout: 120000,
     },
     qlty: {
       enabled: true,
