@@ -20,6 +20,7 @@ export interface AgentContext {
   conversationHistory?: import('../types/agent.types').ConversationMessage[]; // Full conversation log
   vectorStore?: import('../services/diff-vector-store.service').DiffVectorStoreService; // RAG support for large diffs
   documentationStore?: import('../services/documentation-vector-store.service').DocumentationVectorStoreService; // Global repository documentation RAG
+  staticAnalysisSummary?: import('../services/static-analysis/types').StaticAnalysisSummary; // Static analysis findings for prompt injection
 
   // Multi-round conversation tracking
   currentRound?: number; // Current round number (0-indexed)

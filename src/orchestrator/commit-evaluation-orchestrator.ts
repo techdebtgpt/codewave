@@ -193,6 +193,7 @@ export class CommitEvaluationOrchestrator {
       developerOverview: context.developerOverview, // Include developer overview
       vectorStore: context.vectorStore, // Pass vector store through graph state
       documentationStore: context.documentationStore, // Pass documentation store through graph state
+      staticAnalysisSummary: staticAnalysis?.summary, // Pass static analysis findings for agent prompts
       commitHash: context.commitHash, // NEW: For progress logging
       commitIndex: context.commitIndex, // NEW: For batch progress
       totalCommits: context.totalCommits, // NEW: For batch progress

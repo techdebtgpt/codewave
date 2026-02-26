@@ -24,6 +24,7 @@ export const CommitEvaluationState = Annotation.Root({
   developerOverview: Annotation<string | undefined>, // Developer's description of changes
   vectorStore: Annotation<any>, // RAG vector store for large diffs
   documentationStore: Annotation<any>, // Documentation vector store
+  staticAnalysisSummary: Annotation<import('../services/static-analysis/types').StaticAnalysisSummary | undefined>,
 
   // Commit metadata for logging
   commitHash: Annotation<string | undefined>,
@@ -415,6 +416,7 @@ export function createCommitEvaluationGraph(agentRegistry: AgentRegistry, config
             conversationHistory: state.conversationHistory, // Pass full conversation
             vectorStore: state.vectorStore, // RAG support for large diffs
             documentationStore: state.documentationStore, // Documentation vector store
+            staticAnalysisSummary: state.staticAnalysisSummary, // Static analysis findings for prompt context
             currentRound: state.currentRound, // Current round number (0-indexed)
             isFinalRound, // Flag indicating if this is the final round
             teamConcerns: state.teamConcerns, // Concerns raised by team in previous round
