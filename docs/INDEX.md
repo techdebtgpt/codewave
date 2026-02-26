@@ -40,7 +40,7 @@ Complete guide to all CodeWave documentation.
   - Common disagreements
   - Round-by-round details
 
-- **[ARCHITECTURE.md](./ARCHITECTURE.md)** (900+ lines)
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** (1,230+ lines)
   - System overview and diagrams
   - Technology stack
   - Core components
@@ -50,6 +50,7 @@ Complete guide to all CodeWave documentation.
   - Convergence detection algorithm
   - LLM integration
   - RAG system
+  - Static Analysis Pipeline
   - Output generation
   - State management
   - Error handling
@@ -96,13 +97,14 @@ Complete guide to all CodeWave documentation.
   - Exporting and sharing
   - Troubleshooting
 
-- **[ADVANCED_FEATURES.md](./ADVANCED_FEATURES.md)** (700+ lines)
+- **[ADVANCED_FEATURES.md](./ADVANCED_FEATURES.md)** (1,100+ lines)
   - Developer Overview generation
   - Convergence Detection algorithm
   - Multi-Round Agent Discussion
+  - Agent RAG Query Tracking
+  - Static Analysis Integration
   - Understanding evaluation depth
   - Advanced usage patterns
-  - Analyzing discussion quality
 
 ### MCP Integration (Claude Desktop / Cursor)
 
@@ -160,9 +162,9 @@ Complete guide to all CodeWave documentation.
 | README.md            | 750       | Overview & Getting Started | Everyone     |
 | QUICK_REFERENCE.md   | 540       | Fast Lookup                | Users        |
 | HTML_REPORT_GUIDE.md | 600       | Report Interpretation      | Users        |
-| ADVANCED_FEATURES.md | 700       | Deep Dive Features         | Power Users  |
+| ADVANCED_FEATURES.md | 1,100     | Deep Dive Features         | Power Users  |
 | AGENTS.md            | 669       | Agent Deep-Dive            | Implementers |
-| ARCHITECTURE.md      | 900       | System Design              | Developers   |
+| ARCHITECTURE.md      | 1,230     | System Design              | Developers   |
 | CLI.md               | 708       | Command Reference          | Users        |
 | CONFIGURATION.md     | 750       | Setup Guide                | Users        |
 | EXAMPLES.md          | 688       | Practical Use Cases        | Users        |
@@ -212,6 +214,12 @@ Complete guide to all CodeWave documentation.
 
 **Learn advanced features**
 → [ADVANCED_FEATURES.md](./ADVANCED_FEATURES.md) - Deep dive into Developer Overview, Convergence, Multi-Round Discussion
+
+**Set up static analysis**
+→ [CONFIGURATION.md](./CONFIGURATION.md#static-analysis-validation-fail-fast) - Tool installation and config options
+
+**Understand how static analysis findings reach agents**
+→ [ARCHITECTURE.md](./ARCHITECTURE.md#static-analysis-pipeline) - Full pipeline, category routing, finding formatter
 
 **Track model usage and costs**
 → [CONFIGURATION.md](./CONFIGURATION.md) - Model Display and Cost Tracking sections
@@ -286,6 +294,7 @@ START HERE
 | Examples        |        |           | ✓   |        | ✓        | ✓   |        |              |                 |
 | Troubleshooting |        |           |     |        |          |     |        |              | ✓               |
 | Scoring         | ✓      | ✓         |     |        |          |     |        |              |                 |
+| Static Analysis |        |           |     | ✓      |          |     | ✓      | ✓            |                 |
 | Evaluation      | ✓      | ✓         | ✓   |        | ✓        | ✓   | ✓      | ✓            | ✓               |
 
 ## Learning Paths

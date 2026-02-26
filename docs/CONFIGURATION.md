@@ -393,6 +393,20 @@ run `codewave config --init` and choose `Yes` for static analyzer installation.
 
 `staticAnalysis.autoInstall` is retained for backward compatibility, but evaluation no longer auto-installs tools.
 
+#### Tool Installation
+
+Running `codewave config --init` with static analyzers enabled triggers the tool installation flow:
+
+1. **Semgrep** — installed via `pip install semgrep` (requires Python 3.8+). Provides SAST rules for security vulnerabilities, code quality issues, and bug patterns. Configured rule sets (e.g., `auto`, `p/security-audit`) are passed at scan time.
+
+2. **Qlty** — installed via Qlty's install script (downloads a managed binary). Provides linting (`qlty check`) and code smell detection (`qlty smells`). Requires a project-level `.qlty/qlty.toml` config (generated on first `qlty init`).
+
+**Managed binary caching**: Installed binaries are stored under `~/.codewave/tools/` and cached per-tool. If one tool fails to install, the other can still succeed and be cached independently. The cache is checked before every evaluation to avoid redundant discovery.
+
+**Re-installing tools**: If tools become unavailable (e.g., after a Python environment change), run `codewave config --init` again and select "Yes" for static analyzer installation. The installer will detect missing tools and re-install them.
+
+**System dependencies**: Qlty may require `xz` on some platforms. Set `staticAnalysis.autoInstallSystemDeps: true` to allow CodeWave to install system-level dependencies automatically (uses `brew` on macOS, `apt-get` on Linux).
+
 For deterministic `qlty check` results across machines, commit the project-level qlty config:
 
 - `.qlty/qlty.toml` must be tracked in git

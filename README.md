@@ -53,6 +53,7 @@ CodeWave is a sophisticated Node.js CLI tool that leverages multiple AI agents i
 - **🧠 RAG (Retrieval-Augmented Generation)**: Automatic handling of large diffs (>100KB) using vector storage and semantic search
 - **🔌 Multi-LLM Support**: Works with Anthropic Claude, OpenAI GPT, and Google Gemini
 - **🖥️ Local LLM Support (Ollama)**: Run free, local models like **Llama 3**, **Mistral**, or **Gemma 2** via Ollama — no API key or internet required
+- **🔬 Static Analysis**: Semgrep + Qlty scan changed lines, route findings by category to the right agents, and degrade gracefully when tools aren't installed
 - **⚡ Production-Ready**: LangGraph-based state machines with comprehensive error handling
 - **💾 JSON Output**: Structured results for programmatic access and CI/CD integration
 - **🎯 Zero Configuration**: Interactive setup wizard with sensible defaults
@@ -92,7 +93,7 @@ This launches an interactive wizard to configure:
 - **LLM Provider**: Choose Anthropic Claude, OpenAI, Google Gemini, Groq or Ollama/LM Studio(local free models)
 - **API Keys**: Set your LLM provider credentials
 - **Model Selection**: Pick your preferred model (defaults recommended)
-- **Static Analyzers**: Optionally install Semgrep + Qlty during setup
+- **Static Analyzers**: Optionally install Semgrep + Qlty during setup (findings are scoped to changed lines and routed to agents by category)
 - **Default Settings**: Configure batch size, output directory, and reporting preferences
 
 Configuration is stored securely and only needs to be done once.
