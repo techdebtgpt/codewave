@@ -2,6 +2,28 @@
 
 All notable changes to CodeWave are documented here.
 
+## [0.0.6] - 2026-02-26
+
+### Static Analysis Integration
+
+- **Runner Pipeline**: Added `SemgrepRunner`, `QltyCheckRunner`, and `QltySmellsRunner` with unified `StaticAnalysisFinding` output format
+- **Tool Installation**: Setup-time tool install via `codewave config --init` with `ToolInstaller` and per-tool `ToolInstallerCache`
+- **Changed-Line Scoping**: Filter findings to only lines touched by the commit diff, supporting C-quoted git paths and octal escape sequences
+- **Category Routing**: Route findings to agents by expertise (`CATEGORY_ROUTING` table) with primary/secondary filtering
+- **Finding Formatter**: `formatForAgent()` builds risk profiles and expertise-filtered finding blocks; `buildRound2Reference()` provides condensed view for subsequent rounds
+- **Round-Aware Injection**: Full findings in Round 1 agent prompts, condensed reference in Round 2+
+- **Config Validation**: Fail-fast validation of all `staticAnalysis` fields at config load time
+- **Runner Registry**: `buildToolRunnerPlans()` creates execution plans based on config and tool availability
+- **File Scope Resolver**: Validates files exist, applies exclude globs and test-pattern filtering
+- **Parallel Execution**: Semgrep runs in parallel with Qlty pipeline (check then smells)
+
+### Fixes
+
+- Fixed C-quoted git diff path parsing (`"a/path with spaces"`) and octal byte corruption
+- Fixed tool installer cache to retry individual tools independently on transient failures
+- Fixed Qlty recovery after `qlty init` failures
+- Suppressed Semgrep Pro-engine-only warnings from evaluation output
+
 ## [0.0.5] - 2025-11-27
 
 ### OKR Generation Enhancements

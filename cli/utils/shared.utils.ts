@@ -13,6 +13,7 @@ import { generateConversationTranscript } from '../../src/formatters/conversatio
 import { MetricsCalculationService } from '../../src/services/metrics-calculation.service';
 import { AgentResult } from '../../src/agents/agent.interface';
 import { TokenSnapshot, EvaluationHistoryEntry } from '../../src/types/output.types';
+import { RawToolOutput, StaticAnalysisSummary } from '../../src/services/static-analysis/types';
 import fs from 'fs/promises';
 import * as fsSync from 'fs';
 import path from 'path';
@@ -106,6 +107,10 @@ export interface SaveReportsOptions {
   agentResults: AgentResult[];
   metadata?: EvaluationMetadata;
   developerOverview?: string;
+  staticAnalysis?: {
+    summary: StaticAnalysisSummary;
+    rawOutputs: RawToolOutput;
+  };
 }
 
 /**
@@ -119,13 +124,39 @@ export interface SaveReportsOptions {
  * - history.json (tracks re-evaluations)
  */
 export async function saveEvaluationReports(options: SaveReportsOptions): Promise<void> {
-  const { outputDir, diff, agentResults, metadata = {}, developerOverview } = options;
+  const {
+    outputDir,
+    diff,
+    agentResults,
+    metadata = {},
+    developerOverview,
+    staticAnalysis,
+  } = options;
 
   // Ensure output directory exists
   await fs.mkdir(outputDir, { recursive: true });
 
   // Track evaluation history with metrics and tokens
   await trackEvaluationHistory(outputDir, metadata, agentResults);
+
+  let staticAnalysisSummaryForResults: Record<string, unknown> | null = null;
+  if (staticAnalysis) {
+    const references = await writeStaticAnalysisArtifacts(
+      outputDir,
+      staticAnalysis.summary,
+      staticAnalysis.rawOutputs
+    );
+    staticAnalysisSummaryForResults = {
+      available: staticAnalysis.summary.available,
+      counts: staticAnalysis.summary.counts,
+      timing: staticAnalysis.summary.timing,
+      truncated: staticAnalysis.summary.truncated,
+      totalBeforeCap: staticAnalysis.summary.totalBeforeCap,
+      skippedFiles: staticAnalysis.summary.skippedFiles,
+      warnings: staticAnalysis.summary.warnings,
+      files: references,
+    };
+  }
 
   // 1. Save results.json
   const resultsJson = {
@@ -139,6 +170,7 @@ export async function saveEvaluationReports(options: SaveReportsOptions): Promis
     },
     developerOverview: developerOverview || null,
     agents: agentResults,
+    staticAnalysisSummary: staticAnalysisSummaryForResults,
   };
   await fs.writeFile(path.join(outputDir, 'results.json'), JSON.stringify(resultsJson, null, 2));
 
@@ -178,6 +210,174 @@ export async function saveEvaluationReports(options: SaveReportsOptions): Promis
     );
     throw indexError; // Re-throw to propagate the error
   }
+}
+
+async function writeStaticAnalysisArtifacts(
+  outputDir: string,
+  summary: StaticAnalysisSummary,
+  rawOutputs: RawToolOutput
+): Promise<{
+  summary: string;
+  findings: string;
+  rawSemgrep?: string;
+  rawQlty?: string;
+  rawQltySmells?: string;
+}> {
+  const staticDir = path.join(outputDir, 'static-analysis');
+  await fs.mkdir(staticDir, { recursive: true });
+
+  const { findings, ...summaryWithoutFindings } = summary;
+  await fs.writeFile(
+    path.join(staticDir, 'summary.json'),
+    JSON.stringify(summaryWithoutFindings, null, 2)
+  );
+  await fs.writeFile(path.join(staticDir, 'findings.json'), JSON.stringify(findings, null, 2));
+
+  const references: {
+    summary: string;
+    findings: string;
+    rawSemgrep?: string;
+    rawQlty?: string;
+    rawQltySmells?: string;
+  } = {
+    summary: 'static-analysis/summary.json',
+    findings: 'static-analysis/findings.json',
+  };
+
+  if (rawOutputs.semgrep) {
+    await fs.writeFile(
+      path.join(staticDir, 'raw-semgrep.json'),
+      JSON.stringify(formatRawOutputForArtifact(rawOutputs.semgrep), null, 2)
+    );
+    references.rawSemgrep = 'static-analysis/raw-semgrep.json';
+  }
+
+  if (rawOutputs.qlty) {
+    await fs.writeFile(
+      path.join(staticDir, 'raw-qlty.json'),
+      JSON.stringify(formatRawOutputForArtifact(rawOutputs.qlty), null, 2)
+    );
+    references.rawQlty = 'static-analysis/raw-qlty.json';
+  }
+
+  if (rawOutputs.qltySmells) {
+    await fs.writeFile(
+      path.join(staticDir, 'raw-qlty-smells.json'),
+      JSON.stringify(formatRawOutputForArtifact(rawOutputs.qltySmells), null, 2)
+    );
+    references.rawQltySmells = 'static-analysis/raw-qlty-smells.json';
+  }
+
+  return references;
+}
+
+export function formatRawOutputForArtifact(rawOutput: {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+}): {
+  stdout: {
+    format: 'json' | 'text';
+    value: unknown;
+    lines?: string[];
+  };
+  stderr: {
+    format: 'json' | 'text';
+    value: unknown;
+    lines?: string[];
+  };
+  exitCode: number | null;
+  timedOut: boolean;
+} {
+  const parsedStdout = formatOutputStream(rawOutput.stdout);
+  const parsedStderr = formatOutputStream(rawOutput.stderr);
+
+  return {
+    stdout: parsedStdout,
+    stderr: parsedStderr,
+    exitCode: rawOutput.exitCode,
+    timedOut: rawOutput.timedOut,
+  };
+}
+
+function formatOutputStream(value: string): {
+  format: 'json' | 'text';
+  value: unknown;
+  lines?: string[];
+} {
+  const parsedJson = parseJsonIfPossible(value);
+  if (parsedJson !== null) {
+    return { format: 'json', value: parsedJson };
+  }
+
+  const lines = splitIntoReadableLines(value);
+  return {
+    format: 'text',
+    value,
+    lines,
+  };
+}
+
+function parseJsonIfPossible(value: string): unknown | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Fall through to mixed-output extraction.
+  }
+
+  const candidates: string[] = [];
+
+  const jsonFenceMatch = trimmed.match(/```json\s*([\s\S]*?)\s*```/i);
+  if (jsonFenceMatch?.[1]) {
+    candidates.push(jsonFenceMatch[1].trim());
+  }
+
+  const firstObject = trimmed.indexOf('{');
+  const lastObject = trimmed.lastIndexOf('}');
+  if (firstObject >= 0 && lastObject > firstObject) {
+    candidates.push(trimmed.slice(firstObject, lastObject + 1));
+  }
+
+  const firstArray = trimmed.indexOf('[');
+  const lastArray = trimmed.lastIndexOf(']');
+  if (firstArray >= 0 && lastArray > firstArray) {
+    candidates.push(trimmed.slice(firstArray, lastArray + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Try next candidate.
+    }
+  }
+
+  return null;
+}
+
+function splitIntoReadableLines(value: string): string[] {
+  const sourceLines = value.split(/\r?\n/);
+  const wrappedLines: string[] = [];
+  const maxLineLength = 220;
+
+  for (const line of sourceLines) {
+    if (line.length <= maxLineLength) {
+      wrappedLines.push(line);
+      continue;
+    }
+
+    for (let i = 0; i < line.length; i += maxLineLength) {
+      wrappedLines.push(line.slice(i, i + maxLineLength));
+    }
+  }
+
+  return wrappedLines;
 }
 
 /**

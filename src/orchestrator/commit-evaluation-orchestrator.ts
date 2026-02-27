@@ -2,6 +2,18 @@ import { createCommitEvaluationGraph } from './commit-evaluation-graph'; // Assu
 import { formatTokenUsage, formatCost } from '../utils/token-tracker'; // Assume these exist
 import { DiffVectorStoreService } from '../services/diff-vector-store.service.js'; // Assume this exists
 import { DocumentationVectorStoreService } from '../services/documentation-vector-store.service'; // Assume this exists
+import {
+  StaticAnalysisOutputMode,
+  StaticAnalysisResult,
+  StaticAnalysisService,
+} from '../services/static-analysis';
+import { LoggerService } from '../common/logger';
+
+const STATIC_ANALYSIS_LOG_CATEGORY = 'static-analysis';
+const STATIC_ANALYSIS_MISSING_TOOLS_WARNING =
+  'Static analysis requested, but tools are not installed. Continuing without unavailable analyzers.';
+const STATIC_ANALYSIS_SETUP_HINT =
+  "Run 'codewave config --init' and choose 'Yes' for static analyzer installation to enable Semgrep/Qlty.";
 
 export class CommitEvaluationOrchestrator {
   constructor(
@@ -81,7 +93,13 @@ export class CommitEvaluationOrchestrator {
    * @returns Object containing agent results and evaluation metadata
    */
   async evaluateCommit(context: any, options: any = {}) {
-    const { streaming = true, threadId, onProgress, disableTracing = false } = options;
+    const {
+      streaming = true,
+      threadId,
+      onProgress,
+      disableTracing = false,
+      outputMode = 'single' as StaticAnalysisOutputMode,
+    } = options;
 
     console.log('\n🚀 Starting commit evaluation with LangGraph workflow...');
     const startTime = Date.now();
@@ -117,6 +135,57 @@ export class CommitEvaluationOrchestrator {
       context.documentationStore = this.documentationStore;
     }
 
+    let staticAnalysis: StaticAnalysisResult | undefined;
+    const staticAnalysisConfig = this.config.staticAnalysis;
+    if (staticAnalysisConfig?.enabled) {
+      try {
+        staticAnalysis = await StaticAnalysisService.analyze(
+          context.filesChanged || [],
+          context.repoPath || process.cwd(),
+          staticAnalysisConfig,
+          {
+            commitDiff: context.commitDiff,
+          }
+        );
+        StaticAnalysisService.logOutput(staticAnalysis.summary, outputMode);
+
+        const semgrepEnabled = staticAnalysis.summary.available.semgrep;
+        const qltyEnabled = staticAnalysis.summary.available.qlty;
+        if (semgrepEnabled || qltyEnabled) {
+          LoggerService.info(
+            `Static analysis active (semgrep: ${semgrepEnabled ? 'on' : 'off'}, qlty: ${
+              qltyEnabled ? 'on' : 'off'
+            }).`,
+            {
+              category: STATIC_ANALYSIS_LOG_CATEGORY,
+            }
+          );
+        } else {
+          if (!staticAnalysis.summary.warnings.includes(STATIC_ANALYSIS_MISSING_TOOLS_WARNING)) {
+            LoggerService.warn(STATIC_ANALYSIS_MISSING_TOOLS_WARNING, {
+              category: STATIC_ANALYSIS_LOG_CATEGORY,
+            });
+          }
+          if (!staticAnalysis.summary.warnings.includes(STATIC_ANALYSIS_SETUP_HINT)) {
+            LoggerService.info(STATIC_ANALYSIS_SETUP_HINT, {
+              category: STATIC_ANALYSIS_LOG_CATEGORY,
+            });
+          }
+        }
+      } catch (error) {
+        LoggerService.warn('Static analysis failed; continuing with agent evaluation.', {
+          category: STATIC_ANALYSIS_LOG_CATEGORY,
+          data: {
+            error: error instanceof Error ? error.message : String(error),
+          },
+        });
+      }
+    } else {
+      LoggerService.info('Running commit evaluation without static analysis (disabled in config).', {
+        category: STATIC_ANALYSIS_LOG_CATEGORY,
+      });
+    }
+
     // Initialize graph state
     const initialState = {
       commitDiff: context.commitDiff,
@@ -124,6 +193,7 @@ export class CommitEvaluationOrchestrator {
       developerOverview: context.developerOverview, // Include developer overview
       vectorStore: context.vectorStore, // Pass vector store through graph state
       documentationStore: context.documentationStore, // Pass documentation store through graph state
+      staticAnalysisSummary: staticAnalysis?.summary, // Pass static analysis findings for agent prompts
       commitHash: context.commitHash, // NEW: For progress logging
       commitIndex: context.commitIndex, // NEW: For batch progress
       totalCommits: context.totalCommits, // NEW: For batch progress
@@ -259,6 +329,7 @@ export class CommitEvaluationOrchestrator {
       totalInputTokens: finalState?.totalInputTokens,
       totalOutputTokens: finalState?.totalOutputTokens,
       totalCost: finalState?.totalCost,
+      staticAnalysis,
     };
   }
 

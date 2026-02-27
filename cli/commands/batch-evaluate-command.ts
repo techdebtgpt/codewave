@@ -320,10 +320,12 @@ async function evaluateCommit(
         commitHash: commit.hash,
         commitIndex: index + 1,
         totalCommits: 1, // Not used in batch context
+        repoPath: options.repository,
       },
       {
         streaming: options.streaming,
         disableTracing: true,
+        outputMode: 'batch',
         onProgress: (state: any) => {
           if (state.type === 'vectorizing') {
             vectorChunks = state.total;
@@ -386,6 +388,7 @@ async function evaluateCommit(
       metadata,
       diff,
       developerOverview: evaluationResult.developerOverview,
+      staticAnalysis: evaluationResult.staticAnalysis,
     });
 
     const metrics = calculateAggregateMetrics(agentResults);

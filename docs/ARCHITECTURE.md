@@ -13,9 +13,10 @@ Complete technical architecture documentation for CodeWave system.
 7. [Convergence Detection Algorithm](#convergence-detection-algorithm)
 8. [LLM Integration](#llm-integration)
 9. [RAG System](#rag-system)
-10. [Output Generation](#output-generation)
-11. [State Management](#state-management)
-12. [Error Handling](#error-handling)
+10. [Static Analysis Pipeline](#static-analysis-pipeline)
+11. [Output Generation](#output-generation)
+12. [State Management](#state-management)
+13. [Error Handling](#error-handling)
 
 ---
 
@@ -96,6 +97,12 @@ CodeWave is a multi-tier, event-driven system for AI-powered code review that co
 â”‚  â”‚ Evaluation Service                               â”‚   â”‚
 â”‚  â”‚ - Result Persistence                             â”‚   â”‚
 â”‚  â”‚ - Batch Management                               â”‚   â”‚
+â”‚  â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜   â”‚
+â”‚  â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”   â”‚
+â”‚  â”‚ Static Analysis Service                          â”‚   â”‚
+â”‚  â”‚ - Semgrep & Qlty Runners                         â”‚   â”‚
+â”‚  â”‚ - Changed-Line Scoping                           â”‚   â”‚
+â”‚  â”‚ - Finding Formatter & Agent Routing               â”‚   â”‚
 â”‚  â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜   â”‚
 â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
                â”‚
@@ -387,6 +394,15 @@ Fetch Commit from Git
   â”œâ”€â–º Determine if Large Diff
   â”‚   â”œâ”€â–º If < 100KB: Process normally
   â”‚   â””â”€â–º If > 100KB: Initialize RAG
+  â”‚
+  â–¼
+Run Static Analysis (if enabled)
+  â”‚
+  â”œâ”€â–º Resolve file scope & exclude patterns
+  â”œâ”€â–º Run Semgrep + Qlty in parallel
+  â”œâ”€â–º Filter by changed lines from diff
+  â”œâ”€â–º Deduplicate, sort, cap findings
+  â””â”€â–º Build StaticAnalysisSummary
   â”‚
   â–¼
 Orchestrator.executeEvaluation()
@@ -820,6 +836,176 @@ if (diffSize > ragThreshold) {
    - Agents work with subset of diff
    - Reduced token count
    - Faster evaluation
+
+---
+
+## Static Analysis Pipeline
+
+Optional feature that runs external static analysis tools (Semgrep, Qlty) on changed files and injects the findings into agent prompts as supplementary context. Tools never override agent judgment — findings are presented as advisory information that agents evaluate using their professional expertise.
+
+### Pipeline Overview
+
+```
+Config Init (codewave config --init)
+  │
+  ▼
+ToolInstaller.ensureAvailable()
+  │  ├─► Check ToolInstallerCache (per-tool)
+  │  ├─► Probe system PATH + managed binaries
+  │  └─► Return ToolAvailability { semgrep, qlty }
+  │
+  ▼
+FileScopeResolver.resolve()
+  │  ├─► Validate files exist on disk
+  │  ├─► Apply excludedPaths globs + test patterns
+  │  └─► Return scanFiles[] + skipped lists
+  │
+  ▼
+RunnerRegistry.buildToolRunnerPlans()
+  │  ├─► SemgrepRunner plan
+  │  ├─► QltyCheckRunner plan
+  │  └─► QltySmellsRunner plan
+  │
+  ▼
+Execute Runners (Semgrep ║ Qlty pipeline)
+  │  ├─► Semgrep runs in parallel with Qlty
+  │  └─► Qlty check → Qlty smells (sequential)
+  │
+  ▼
+Post-Processing
+  │  ├─► ChangedLinesScope: filter to diff-touched lines
+  │  ├─► Deduplicate across runners
+  │  ├─► Filter by minSeverity
+  │  ├─► Sort (severity desc → file → line)
+  │  └─► Cap at maxFindings
+  │
+  ▼
+StaticAnalysisSummary → LangGraph State
+  │
+  ▼
+FindingFormatter.formatForAgent()
+  │  ├─► buildRiskProfile() (rule-based, no LLM)
+  │  ├─► filterFindingsForAgent() via CATEGORY_ROUTING
+  │  └─► Capped at MAX_FINDINGS_SAFETY_CAP (200)
+  │
+  ▼
+Agent Prompts (Round 1: full │ Round 2+: condensed)
+```
+
+### Tool Installation
+
+Tools are installed once during `codewave config --init`, not at evaluation time.
+
+- **ToolInstaller**: Discovers or installs Semgrep and Qlty binaries
+- **ToolInstallerCache**: Caches availability per-tool (allows retry if one tool fails)
+- **ToolPaths**: Resolves managed binary paths under `~/.codewave/tools/`
+- **tool-discovery**: Probes system PATH then falls back to managed install paths
+- **tool-installation**: Handles `pip install semgrep` and Qlty's install script
+
+If tools are missing at evaluation time, the service logs a warning and continues without those analyzers. Run `codewave config --init` to install them.
+
+### Runners
+
+| Runner | Tool | Purpose | Output Format |
+|--------|------|---------|---------------|
+| `SemgrepRunner` | Semgrep | SAST — security, quality, bug detection | JSON (`--json`) |
+| `QltyCheckRunner` | Qlty | Linting — quality, style, complexity | JSON (`--output-format=json`) |
+| `QltySmellsRunner` | Qlty | Code smells — duplication, complexity | JSON (`smells --output-format=json`) |
+
+Semgrep and Qlty run in parallel. The two Qlty sub-commands (`check` and `smells`) run sequentially to avoid filesystem contention.
+
+### Unified Finding Type
+
+All runners normalize their output to `StaticAnalysisFinding`:
+
+```typescript
+interface StaticAnalysisFinding {
+  source: 'semgrep' | 'qlty';
+  runnerId: 'semgrep' | 'qlty-check' | 'qlty-smells';
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+  severity: 'error' | 'warning' | 'info';
+  category: 'security' | 'quality' | 'complexity'
+           | 'duplication' | 'style' | 'bug';
+  ruleId: string;
+  cwe?: string[];      // Semgrep-specific
+  owasp?: string[];    // Semgrep-specific
+  fixable?: boolean;   // Qlty-specific
+}
+```
+
+### Changed-Lines Scoping
+
+Only findings on lines actually changed by the commit are kept. This prevents reporting pre-existing issues that the author didn't touch.
+
+- **parseChangedLineRangesFromUnifiedDiff()**: Parses unified diff hunks into `Map<file, LineRange[]>`
+- **findingMatchesChangedLines()**: Checks if a finding's file:line falls within a changed range
+- Handles Git **C-quoted paths** (`"a/path with spaces"`) and **octal escape sequences** (`\303\251` → `é`)
+- If the diff is unavailable or unparseable, filtering is skipped with a warning
+
+### Finding Formatter
+
+The `FindingFormatter` prepares findings for agent consumption:
+
+**Category Routing** — Each finding category has a primary owner and optional secondary agents:
+
+| Category | Primary Agent | Secondary Agents |
+|----------|--------------|-----------------|
+| `security` | Senior Architect | Business Analyst, Developer Reviewer |
+| `quality` | Developer Reviewer | Developer Author |
+| `complexity` | Senior Architect | Developer Author, Developer Reviewer |
+| `duplication` | Senior Architect | Developer Reviewer |
+| `style` | Developer Reviewer | _(none)_ |
+| `bug` | Developer Reviewer | Developer Author, SDET |
+
+- **Primary** agents receive all severities (error, warning, info)
+- **Secondary** agents receive only error + warning (info filtered out)
+
+**Risk Profile** (`buildRiskProfile`) — Pure counting logic, no LLM call:
+
+| Condition | Risk Level |
+|-----------|-----------|
+| errors >= 3 | HIGH |
+| errors >= 1 | MEDIUM |
+| warnings >= 5 | MODERATE |
+| Otherwise | LOW |
+
+Also reports category breakdown and top-3 hotspot files.
+
+**Format Functions**:
+
+- `formatForAgent(summary, agentName)` — Round 1: full risk profile + all relevant findings (capped at `MAX_FINDINGS_SAFETY_CAP` = 200)
+- `buildRound2Reference(summary)` — Round 2+: risk profile + error-severity findings only (condensed)
+
+### Agent Injection
+
+Static analysis flows from the service through LangGraph state to agent prompts:
+
+1. `StaticAnalysisService.analyze()` produces a `StaticAnalysisSummary`
+2. Summary is stored in `CommitEvaluationState.staticAnalysisSummary`
+3. Orchestrator passes it to `AgentContext.staticAnalysisSummary`
+4. Each agent's prompt builder calls `formatForAgent()` to get expertise-filtered findings
+5. Round 2+ agents receive `buildRound2Reference()` instead (condensed view)
+
+### Source Files
+
+| File | Purpose |
+|------|---------|
+| `src/services/static-analysis/static-analysis.service.ts` | Pipeline orchestrator |
+| `src/services/static-analysis/types.ts` | `StaticAnalysisFinding`, `StaticAnalysisSummary`, config types |
+| `src/services/static-analysis/finding-formatter.ts` | `CATEGORY_ROUTING`, `formatForAgent`, `buildRound2Reference` |
+| `src/services/static-analysis/tool-installer.ts` | Tool discovery and installation |
+| `src/services/static-analysis/tool-installer-cache.ts` | Per-tool availability caching |
+| `src/services/static-analysis/tool-runner-registry.ts` | `buildToolRunnerPlans()` |
+| `src/services/static-analysis/semgrep-runner.ts` | Semgrep execution and JSON parsing |
+| `src/services/static-analysis/qlty-runner.ts` | Qlty check execution and parsing |
+| `src/services/static-analysis/qlty-smells-runner.ts` | Qlty smells execution and parsing |
+| `src/services/static-analysis/changed-lines-scope.ts` | Diff parsing, C-quoted paths, line filtering |
+| `src/services/static-analysis/file-scope-resolver.ts` | File validation and glob exclusion |
+| `src/agents/agent.interface.ts` | `AgentContext.staticAnalysisSummary` |
+| `src/orchestrator/commit-evaluation-graph.ts` | LangGraph state wiring |
 
 ---
 

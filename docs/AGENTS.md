@@ -86,6 +86,11 @@ Each agent focuses on specific evaluation pillars and brings unique perspectives
 - Risk analysis from business perspective
 - Recommendations for product improvements
 
+**Static Analysis Categories Received**:
+
+- _Primary_: (none)
+- _Secondary_: `security`
+
 ---
 
 ### 2. Developer Author (👨‍💻)
@@ -145,6 +150,11 @@ Each agent focuses on specific evaluation pillars and brings unique perspectives
 - Identification of process improvements
 - Team velocity and skill considerations
 - Risk factors for future similar work
+
+**Static Analysis Categories Received**:
+
+- _Primary_: (none)
+- _Secondary_: `quality`, `complexity`, `bug`
 
 ---
 
@@ -218,6 +228,11 @@ Each agent focuses on specific evaluation pillars and brings unique perspectives
 - Code review recommendations
 - Refactoring suggestions
 - Technical debt assessment
+
+**Static Analysis Categories Received**:
+
+- _Primary_: `quality`, `style`, `bug`
+- _Secondary_: `security`, `complexity`, `duplication`
 
 ---
 
@@ -294,6 +309,11 @@ Each agent focuses on specific evaluation pillars and brings unique perspectives
 - Scalability recommendations
 - Refactoring priorities
 
+**Static Analysis Categories Received**:
+
+- _Primary_: `security`, `complexity`, `duplication`
+- _Secondary_: (none)
+
 ---
 
 ### 5. QA Engineer (🧪)
@@ -367,6 +387,11 @@ Each agent focuses on specific evaluation pillars and brings unique perspectives
 - Reliability analysis
 - Quality gate validation
 - Regression prevention strategies
+
+**Static Analysis Categories Received**:
+
+- _Primary_: (none)
+- _Secondary_: `bug`
 
 ---
 

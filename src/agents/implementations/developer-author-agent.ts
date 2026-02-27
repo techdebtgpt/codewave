@@ -10,6 +10,7 @@ import { AgentMetadata, AgentExpertise } from '../core/agent-metadata';
 import { PromptContext } from '../prompts/prompt-builder.interface';
 import { CombinedRAGHelper } from '../../utils/combined-rag-helper';
 import { getInitialQueriesForRole } from '../../utils/gap-to-rag-query-mapper';
+import { formatForAgent, buildRound2Reference } from '../../services/static-analysis/finding-formatter';
 export class DeveloperAuthorAgent extends BaseAgent {
   // ============================================================================
   // AGENT IDENTITY & EXPERTISE
@@ -111,6 +112,17 @@ ${context.commitDiff}
     const developerSection =
       isFirstRound && context.developerOverview ? `${context.developerOverview}\n\n---\n\n` : '';
 
+    // Static analysis section (supplementary context — agents use their own judgment)
+    let staticAnalysisSection = '';
+    if (context.staticAnalysisSummary && context.staticAnalysisSummary.counts.total > 0) {
+      if (isFirstRound) {
+        const formatted = formatForAgent(context.staticAnalysisSummary, this.metadata.name);
+        staticAnalysisSection = formatted.agentFindings;
+      } else {
+        staticAnalysisSection = buildRound2Reference(context.staticAnalysisSummary);
+      }
+    }
+
     // Build previous round context section (Round 2+)
     let previousRoundContext = '';
     if (!isFirstRound && context.teamConcerns && context.teamConcerns.length > 0) {
@@ -161,6 +173,7 @@ ${context.teamConcerns.map((c: any, i: number) => `${i + 1}. [${c.agentName}] ${
 **Files Changed:** ${filesChanged}
 
 ${contentSection}
+${staticAnalysisSection}
 ${previousRoundContext}
 
 **Your Task:**

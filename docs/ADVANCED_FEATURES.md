@@ -9,6 +9,7 @@ Deep dive into CodeWave's sophisticated analysis capabilities: Developer Overvie
 - [Convergence Detection](#convergence-detection) - Agent consensus measurement
 - [Multi-Round Agent Discussion](#multi-round-agent-discussion) - Structured agent collaboration
 - [Agent RAG Query Tracking](#agent-rag-query-tracking) - Query monitoring and verification
+- [Static Analysis Integration](#static-analysis-integration) - Automated code scanning with agent routing
 - [Understanding Evaluation Depth](#understanding-evaluation-depth)
 - [Advanced Usage](#advanced-usage)
 
@@ -1001,6 +1002,101 @@ This script:
 3. Displays comprehensive tracking report
 4. Exports data to JSON file
 5. Shows summary statistics
+
+---
+
+## Static Analysis Integration
+
+CodeWave can optionally run **Semgrep** (SAST) and **Qlty** (linting/smells) on the files changed by a commit, then route the findings to the agents best qualified to interpret them. This supplements — but never replaces — agent judgment.
+
+### What It Does
+
+1. Scans only the files in the commit diff (test files are excluded automatically)
+2. Filters findings to **changed lines only**, so pre-existing issues are not reported
+3. Routes each finding to the right agent(s) based on its category
+4. Provides a risk profile summary (counts, hotspot files, risk level)
+
+### Category Routing
+
+Each finding is classified into one of six categories. The routing table determines which agents see it:
+
+| Category | Primary Agent | Secondary Agents |
+|----------|--------------|-----------------|
+| `security` | Senior Architect | Business Analyst, Developer Reviewer |
+| `quality` | Developer Reviewer | Developer Author |
+| `complexity` | Senior Architect | Developer Author, Developer Reviewer |
+| `duplication` | Senior Architect | Developer Reviewer |
+| `style` | Developer Reviewer | _(none)_ |
+| `bug` | Developer Reviewer | Developer Author, SDET |
+
+- **Primary** agents receive all severity levels (error, warning, info)
+- **Secondary** agents receive only errors and warnings (info is filtered out)
+
+### Round Behavior
+
+- **Round 1**: Full findings are injected into each agent's prompt — risk profile + all relevant findings capped at 200 per agent
+- **Round 2+**: A condensed reference replaces the full block — risk profile + error-severity findings only
+
+This keeps token usage manageable across multi-round discussions while ensuring critical issues remain visible.
+
+### Risk Level Interpretation
+
+The risk profile is computed from finding counts (no LLM call):
+
+| Condition | Risk Level |
+|-----------|-----------|
+| 3+ errors | **HIGH** |
+| 1-2 errors | **MEDIUM** |
+| 5+ warnings (no errors) | **MODERATE** |
+| Otherwise | **LOW** |
+
+The profile also lists findings by category and the top-3 hotspot files (most findings).
+
+### When Tools Aren't Installed
+
+Static analysis degrades gracefully:
+
+- If Semgrep/Qlty aren't installed, the service logs a warning and evaluation proceeds without analysis findings
+- Agents still evaluate using the diff, developer overview, and other context
+- To install the tools: run `codewave config --init` and choose "Yes" for static analyzer installation
+- Tools are installed once during setup and cached — they are never auto-installed at evaluation time
+
+### Finding Format in Agent Prompts
+
+Agents receive findings in a structured text block:
+
+```
+## Additional Context: Static Analysis Tool Results
+
+Automated tools (Semgrep, Qlty) scanned the changed code and produced the
+findings below. These are provided as supplementary context — tools can
+produce false positives, and context matters. Use your professional judgment
+to determine their relevance and impact on your assessment.
+
+--- Risk Profile ---
+Findings: 12 total (2 errors, 7 warnings, 3 info)
+By category: security=3, quality=5, bug=4
+Hotspot files: src/auth.ts (5), src/db.ts (4), src/api.ts (3)
+Risk: MEDIUM (2 error(s) detected)
+---
+
+### Findings Relevant to Your Expertise (8 of 12):
+1. [ERROR][security] src/auth.ts:42 - SQL injection risk (semgrep:sql-injection) [CWE-89]
+2. [WARNING][quality] src/db.ts:15 - Unused variable (qlty:no-unused-vars) [fixable]
+...
+```
+
+### Configuration
+
+Static analysis is controlled by the `staticAnalysis` section in `.codewave.config.json`. See [CONFIGURATION.md](./CONFIGURATION.md#static-analysis-validation-fail-fast) for all options.
+
+Key settings:
+
+- `staticAnalysis.enabled` — Master toggle (default: `true`)
+- `staticAnalysis.semgrep.enabled` / `staticAnalysis.qlty.enabled` — Per-tool toggles
+- `staticAnalysis.maxFindings` — Cap total findings (default: 500)
+- `staticAnalysis.minSeverity` — Filter threshold (`error`, `warning`, or `info`)
+- `staticAnalysis.excludedPaths` — Glob patterns to skip
 
 ---
 

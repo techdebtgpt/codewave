@@ -19,6 +19,7 @@ import {
   getDiffFromStaged,
   getDiffFromCurrent,
   extractCommitHash,
+  extractFilesFromDiff,
   generateDiffHash,
 } from '../utils/git-utils';
 
@@ -163,13 +164,28 @@ export async function runEvaluateCommand(args: string[]) {
   console.log(chalk.gray(`📄 Source: ${sourceDescription}`));
   console.log(chalk.gray(`🎯 Depth: ${depthMode}\n`));
 
+  let resolvedCommitSha: string | undefined;
+  if (source === 'commit' && sourceDescription) {
+    const revParseResult = spawnSync('git', ['rev-parse', sourceDescription], {
+      cwd: repoPath,
+      encoding: 'utf-8',
+    });
+
+    if (revParseResult.status === 0 && revParseResult.stdout.trim().length > 0) {
+      resolvedCommitSha = revParseResult.stdout.trim();
+    }
+  }
+
   // Extract commit hash before evaluation for logging
   let commitHash = extractCommitHash(diff);
-  if (source === 'commit' && sourceDescription) {
-    commitHash = sourceDescription.substring(0, 8); // Ensure 8 chars for consistency
+  if (source === 'commit' && resolvedCommitSha) {
+    commitHash = resolvedCommitSha.substring(0, 8); // Use deterministic SHA-based directory key
+  } else if (source === 'commit' && sourceDescription) {
+    commitHash = sourceDescription.substring(0, 8);
   } else if (!commitHash) {
     commitHash = generateDiffHash(diff);
   }
+  const filesChanged = extractFilesFromDiff(diff);
 
   // Create agent registry with all agents
   const agentRegistry = createAgentRegistry(config);
@@ -177,8 +193,9 @@ export async function runEvaluateCommand(args: string[]) {
   const orchestrator = new CommitEvaluationOrchestrator(agentRegistry, config);
   const context = {
     commitDiff: diff,
-    filesChanged: [],
+    filesChanged,
     commitHash, // Add commit hash to context for logging
+    repoPath,
     config,
   };
 
@@ -313,6 +330,7 @@ export async function runEvaluateCommand(args: string[]) {
   const evaluationResult = await orchestrator.evaluateCommit(context, {
     streaming: streamingEnabled,
     threadId: `eval-${Date.now()}`,
+    outputMode: 'single',
     onProgress: (state: any) => {
       // For single evaluate with LangSmith (no streaming), onProgress is called once at end
       // Just track final state for summary
@@ -334,13 +352,13 @@ export async function runEvaluateCommand(args: string[]) {
   let fullCommitHash: string | undefined; // Store full hash for metadata
 
   if (source === 'commit' && sourceDescription) {
-    // Use sourceDescription for fetching metadata
-    fullCommitHash = sourceDescription;
+    // Prefer resolved SHA so HEAD maps to stable commit identity.
+    fullCommitHash = resolvedCommitSha || sourceDescription;
 
     // Get commit metadata
     const showResult = spawnSync(
       'git',
-      ['show', '--no-patch', '--format=%an|||%s|||%aI', sourceDescription],
+      ['show', '--no-patch', '--format=%an|||%s|||%aI', fullCommitHash],
       {
         cwd: repoPath,
         encoding: 'utf-8',
@@ -379,6 +397,7 @@ export async function runEvaluateCommand(args: string[]) {
     metadata,
     diff,
     developerOverview: evaluationResult.developerOverview,
+    staticAnalysis: evaluationResult.staticAnalysis,
   });
 
   // Print completion message using shared function

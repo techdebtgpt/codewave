@@ -83,15 +83,75 @@ export function extractFilesFromDiff(diff: string): string[] {
   const lines = diff.split('\n');
 
   for (const line of lines) {
-    if (line.startsWith('diff --git')) {
-      const match = line.match(/diff --git a\/(.+?) b\//);
-      if (match) {
-        files.push(match[1]);
-      }
+    if (!line.startsWith('diff --git ')) {
+      continue;
+    }
+
+    // Git C-quotes paths with special characters or spaces:
+    // diff --git "a/old name.ts" "b/new name.ts"
+    const quotedMatch = line.match(
+      /^diff --git "a\/(?:[^"\\]|\\.)*" "b\/((?:[^"\\]|\\.)+)"$/
+    );
+    if (quotedMatch) {
+      files.push(unquoteGitPath(quotedMatch[1]));
+      continue;
+    }
+
+    // Standard format — capture the b/ (new/renamed) path:
+    // diff --git a/old.ts b/new.ts
+    const unquotedMatch = line.match(/^diff --git a\/.+? b\/(.+)$/);
+    if (unquotedMatch) {
+      files.push(unquotedMatch[1]);
     }
   }
 
   return files;
+}
+
+/**
+ * Decode git C-style path escaping: consecutive octal byte sequences
+ * (\303\251) for non-ASCII characters and simple escapes (\\, \n, \t, \").
+ * Input is the raw content inside the surrounding quotes (quotes already stripped).
+ */
+function unquoteGitPath(escaped: string): string {
+  let result = '';
+  const pendingBytes: number[] = [];
+  let i = 0;
+
+  const flushBytes = () => {
+    if (pendingBytes.length > 0) {
+      result += Buffer.from(pendingBytes).toString('utf8');
+      pendingBytes.length = 0;
+    }
+  };
+
+  while (i < escaped.length) {
+    if (escaped[i] !== '\\' || i + 1 >= escaped.length) {
+      flushBytes();
+      result += escaped[i];
+      i++;
+      continue;
+    }
+
+    const next = escaped[i + 1];
+    if (
+      /^[0-7]$/.test(next) &&
+      i + 3 < escaped.length &&
+      /^[0-7]{2}$/.test(escaped.slice(i + 2, i + 4))
+    ) {
+      pendingBytes.push(parseInt(escaped.slice(i + 1, i + 4), 8));
+      i += 4;
+      continue;
+    }
+
+    flushBytes();
+    const escMap: Record<string, string> = { '\\': '\\', n: '\n', t: '\t', r: '\r', '"': '"' };
+    result += escMap[next] ?? next;
+    i += 2;
+  }
+
+  flushBytes();
+  return result;
 }
 
 /**

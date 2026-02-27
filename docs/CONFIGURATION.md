@@ -382,6 +382,110 @@ codewave config set verbose true
 - Timing information
 - Error stack traces
 
+### Static Analysis Validation (Fail-Fast)
+
+`staticAnalysis` configuration is validated at runtime when `.codewave.config.json` is loaded.
+If values are invalid, CodeWave fails fast and reports field-level errors.
+
+Static analyzer installation is setup-time only via `codewave config --init`.
+If evaluation logs `Static analysis requested, but tools are not installed. Continuing without unavailable analyzers.`,
+run `codewave config --init` and choose `Yes` for static analyzer installation.
+
+`staticAnalysis.autoInstall` is retained for backward compatibility, but evaluation no longer auto-installs tools.
+
+#### Tool Installation
+
+Running `codewave config --init` with static analyzers enabled triggers the tool installation flow:
+
+1. **Semgrep** — installed via `pip install semgrep` (requires Python 3.8+). Provides SAST rules for security vulnerabilities, code quality issues, and bug patterns. Configured rule sets (e.g., `auto`, `p/security-audit`) are passed at scan time.
+
+2. **Qlty** — installed via Qlty's install script (downloads a managed binary). Provides linting (`qlty check`) and code smell detection (`qlty smells`). Requires a project-level `.qlty/qlty.toml` config (generated on first `qlty init`).
+
+**Managed binary caching**: Installed binaries are stored under `~/.codewave/tools/` and cached per-tool. If one tool fails to install, the other can still succeed and be cached independently. The cache is checked before every evaluation to avoid redundant discovery.
+
+**Re-installing tools**: If tools become unavailable (e.g., after a Python environment change), run `codewave config --init` again and select "Yes" for static analyzer installation. The installer will detect missing tools and re-install them.
+
+**System dependencies**: Qlty may require `xz` on some platforms. Set `staticAnalysis.autoInstallSystemDeps: true` to allow CodeWave to install system-level dependencies automatically (uses `brew` on macOS, `apt-get` on Linux).
+
+For deterministic `qlty check` results across machines, commit the project-level qlty config:
+
+- `.qlty/qlty.toml` must be tracked in git
+- avoid relying on per-user generated `.qlty` state
+
+**Constraints:**
+
+- `staticAnalysis.enabled`: boolean
+- `staticAnalysis.autoInstall`: boolean (deprecated compatibility field; ignored at evaluation runtime)
+- `staticAnalysis.autoInstallSystemDeps`: boolean
+- `staticAnalysis.excludedPaths`: array of non-empty strings
+- `staticAnalysis.semgrep.enabled`: boolean
+- `staticAnalysis.semgrep.rules`: array of non-empty strings
+- `staticAnalysis.semgrep.rules` must contain at least one rule if `semgrep.enabled` is `true`
+- `staticAnalysis.semgrep.timeout`: integer `>= 1`
+- `staticAnalysis.qlty.enabled`: boolean
+- `staticAnalysis.qlty.timeout`: integer `>= 1`
+- `staticAnalysis.qlty.smells.enabled`: boolean
+- `staticAnalysis.qlty.smells.timeout`: integer `>= 1`
+- `staticAnalysis.qlty.smells.includeDuplication`: boolean
+- `staticAnalysis.maxFindings`: integer in `[1, 5000]`
+- `staticAnalysis.minSeverity`: one of `error`, `warning`, `info`
+
+**Valid example:**
+
+```json
+{
+  "staticAnalysis": {
+    "enabled": true,
+    "autoInstall": false,
+    "autoInstallSystemDeps": false,
+    "excludedPaths": ["node_modules/**", "dist/**"],
+    "semgrep": {
+      "enabled": true,
+      "rules": ["auto"],
+      "timeout": 60000
+    },
+    "qlty": {
+      "enabled": true,
+      "timeout": 60000,
+      "smells": {
+        "enabled": true,
+        "timeout": 60000,
+        "includeDuplication": true
+      }
+    },
+    "maxFindings": 500,
+    "minSeverity": "warning"
+  }
+}
+```
+
+**Invalid example (will fail):**
+
+```json
+{
+  "staticAnalysis": {
+    "enabled": "yes",
+    "autoInstallSystemDeps": "no",
+    "semgrep": {
+      "enabled": true,
+      "rules": [],
+      "timeout": 0
+    },
+    "qlty": {
+      "enabled": true,
+      "timeout": 60000,
+      "smells": {
+        "enabled": "yes",
+        "timeout": 0,
+        "includeDuplication": "sometimes"
+      }
+    },
+    "maxFindings": 10000,
+    "minSeverity": "critical"
+  }
+}
+```
+
 ---
 
 ## LLM Provider Setup
@@ -774,6 +878,133 @@ cp ~/.codewave/config.json ~/.codewave/config.json.backup
 # Restore
 cp ~/.codewave/config.json.backup ~/.codewave/config.json
 ```
+
+---
+
+## MCP Configuration
+
+When using CodeWave as an MCP server with Claude Desktop or Cursor, the configuration works the same way as the CLI.
+
+### Configuration Methods
+
+**1. File-based configuration (recommended):**
+
+- Use `.codewave.config.json` in your repository root or home directory
+- Run `codewave config --init` to create interactively
+- MCP server will automatically detect and use this file
+- Same configuration file used by both CLI and MCP
+
+**2. Inline configuration:**
+
+- Pass `provider`, `api_key`, and `model` directly in MCP tool calls
+- Useful when no config file exists or for testing different providers
+- All three parameters are required together
+- Example (in Claude Desktop conversation):
+
+```
+"Evaluate HEAD with Google Gemini"
+[Claude will prompt for api_key if needed]
+```
+
+Or you can provide all inline parameters:
+
+```json
+{
+  "commit_hash": "HEAD",
+  "provider": "google",
+  "api_key": "your-google-api-key",
+  "model": "gemini-2.0-flash-exp"
+}
+```
+
+### Verifying Configuration
+
+Use the `check_config` MCP tool to verify your configuration:
+
+**In Claude Desktop:**
+```
+"Check my CodeWave configuration"
+```
+
+This will return:
+- **Provider**: anthropic, openai, google, etc.
+- **Model**: claude-3-5-sonnet-20241022, gpt-4, etc.
+- **API Key Status**: Present (✓) or Missing (✗) - never shows actual key
+- **Enabled Agents**: BA, DA, DR, SA, QA
+- **Configuration Path**: Where the config file is located
+
+### API Key Security
+
+**Important security notes:**
+
+1. **Never commit** `.codewave.config.json` to version control
+   ```bash
+   echo ".codewave.config.json" >> .gitignore
+   ```
+
+2. **API keys are not logged**: Only the last 4 characters are shown in logs for debugging
+
+3. **Inline keys are not stored**: Keys passed inline in MCP calls are used once and discarded
+
+4. **Claude Desktop isolation**: Your API keys never leave your machine - MCP runs locally
+
+### Configuration Priority
+
+When both file and inline config are provided:
+
+1. **Inline parameters** (provider/api_key/model) take highest priority
+2. **File configuration** used if no inline params provided
+3. **Error** if neither is available
+
+**Example scenarios:**
+
+| Scenario | File Config | Inline Config | Result |
+|----------|-------------|---------------|--------|
+| Both present | ✓ Anthropic | ✓ Google | Uses **Google** (inline wins) |
+| Only file | ✓ Anthropic | ✗ None | Uses **Anthropic** |
+| Only inline | ✗ None | ✓ Google | Uses **Google** |
+| Neither | ✗ None | ✗ None | **Error** - run config --init |
+
+### Claude Desktop Setup
+
+For complete Claude Desktop setup instructions, see:
+- **[MCP_SETUP.md](./MCP_SETUP.md)** - Installation and configuration guide
+- **[MCP_TOOLS_REFERENCE.md](./MCP_TOOLS_REFERENCE.md)** - Tool documentation
+
+### Example: Using Different Providers
+
+You can easily test different LLM providers without changing your config file:
+
+**With file config (Anthropic):**
+```
+"Evaluate my last commit"
+[Uses Claude from config file]
+```
+
+**Override with Google inline:**
+```
+"Evaluate HEAD using Google Gemini with my API key"
+[Claude will use inline Google config]
+```
+
+**Back to file config:**
+```
+"Evaluate HEAD~1"
+[Uses Claude from config file again]
+```
+
+### Environment Variables
+
+MCP server also supports environment variables for API keys:
+
+```bash
+# Set in shell before starting Claude Desktop
+export ANTHROPIC_API_KEY="your-anthropic-key"
+export OPENAI_API_KEY="your-openai-key"
+export GOOGLE_API_KEY="your-google-key"
+```
+
+Priority: **Inline > Config File > Environment Variables**
 
 ---
 

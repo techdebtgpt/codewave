@@ -6,12 +6,21 @@ dist/
 
 # Evaluation results
 .evaluated-commits/
+
+# Test temp files
+.test-temp/
 results.json
 report.html
 index.html
 
 # Claude Code configuration
 .claude/
+
+#Cursor
+.Cursor
+
+#Tests
+coverage
 
 # IDE configuration
 .vscode/*
@@ -28,3 +37,15 @@ index.html
 .archdoc.config.json
 
 .idea
+
+
+# Using only for testing for now
+.venv-semgrep
+.qlty
+!.qlty/
+.qlty/*
+!.qlty/qlty.toml
+!.qlty/.gitignore
+
+#Serena - MCP
+.serena/
