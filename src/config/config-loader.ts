@@ -62,6 +62,13 @@ export function loadConfig(configPath?: string): AppConfig | null {
         ? {
             ...staticAnalysisDefaults,
             ...userConfig.staticAnalysis,
+            // User excludedPaths are additive — merged on top of defaults, not replacing them.
+            excludedPaths: [
+              ...new Set([
+                ...staticAnalysisDefaults.excludedPaths,
+                ...(userConfig.staticAnalysis.excludedPaths || []),
+              ]),
+            ],
             semgrep: {
               ...staticAnalysisDefaults.semgrep,
               ...(userConfig.staticAnalysis.semgrep || {}),

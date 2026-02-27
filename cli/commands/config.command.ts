@@ -3,7 +3,6 @@ import * as path from 'path';
 import inquirer from 'inquirer';
 import chalk from 'chalk';
 import { ToolInstaller } from '../../src/services/static-analysis/tool-installer';
-import { STATIC_ANALYSIS_DEFAULT_EXCLUDED_PATHS } from '../../src/config/default-config';
 
 const CONFIG_FILE = '.codewave.config.json';
 
@@ -55,7 +54,6 @@ const DEFAULT_CONFIG = {
     enabled: true,
     autoInstall: false,
     autoInstallSystemDeps: false,
-    excludedPaths: [...STATIC_ANALYSIS_DEFAULT_EXCLUDED_PATHS],
     semgrep: {
       enabled: true,
       rules: ['auto'],
@@ -162,12 +160,10 @@ async function initializeConfig(): Promise<void> {
       config.tracing = { ...config.tracing, ...existingConfig.tracing };
     }
     if (existingConfig.staticAnalysis) {
+      const { excludedPaths: _drop, ...existingStaticAnalysis } = existingConfig.staticAnalysis;
       config.staticAnalysis = {
         ...config.staticAnalysis,
-        ...existingConfig.staticAnalysis,
-        excludedPaths: Array.isArray(existingConfig.staticAnalysis.excludedPaths)
-          ? [...existingConfig.staticAnalysis.excludedPaths]
-          : [...config.staticAnalysis.excludedPaths],
+        ...existingStaticAnalysis,
         semgrep: {
           ...config.staticAnalysis.semgrep,
           ...(existingConfig.staticAnalysis.semgrep || {}),
